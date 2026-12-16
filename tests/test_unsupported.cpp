@@ -83,7 +83,7 @@ int main() {
     auto body = [](const std::string& b) {
         return "[[vm_protect]] int f() {\n" + b + "\n}\n";
     };
-    expectParseError("array declaration", body("int a[3]; return 0;"));
+    // uwaga: "int a[N]" to teraz obslugiwana funkcjonalnosc (tablice int) - zob. scarlett_array_tests
     expectParseError("pointer declaration", body("int* p; return 0;"));
     expectParseError("reference declaration", body("int x = 1; int& r = x; return r;"));
     expectParseError("float literal", body("return 1.5;"));

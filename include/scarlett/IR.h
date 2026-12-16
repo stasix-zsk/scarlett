@@ -24,6 +24,7 @@ enum class IROp {
     SCAT, SLEN, SEQ, SNE,   // konkatenacja / dlugosc / rownosc / nierownosc napisow
     SIDX, SIDXSET, SSUB,    // indeksowanie: odczyt znaku / zapis znaku / podciag
     CTOS, ITOS, SCMP,       // char->string / int->string / porzadek leksykograficzny
+    ANEW, AGET, ASET, ALEN, // tablice int: alokacja / odczyt / zapis / dlugosc
     LABEL
 };
 

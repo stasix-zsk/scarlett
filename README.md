@@ -41,8 +41,9 @@ from the `scarlett_runtime` library, so it must be linked against it (just like 
 for `scarlett_runtime`/`scarlett`).
 
 The project already provides conditional CMake targets for the examples in `examples/`:
-`demo_protected` (from `out/demo.protected.cpp`), `more_protected` (from `out/more.protected.cpp`) and
-`strings_protected` (from `out/strings.protected.cpp`). They appear in the build only after the
+`demo_protected` (from `out/demo.protected.cpp`), `more_protected` (from `out/more.protected.cpp`),
+`strings_protected` (from `out/strings.protected.cpp`) and `arrays_protected` (from
+`out/arrays.protected.cpp`). They appear in the build only after the
 corresponding `.protected.cpp` file has been generated and the project reconfigured:
 
 ```powershell
@@ -85,13 +86,17 @@ Run the whole suite with `ctest --test-dir build -C Release --output-on-failure`
   `front`/`back`), `int`/`char` mixing, `+=`, value semantics, ABI trampolines, tamper integrity
 - `scarlett_string_escapes_tests` – escape sequences in string/char literals (simple, hex `\xHH`,
   octal `\ooo`), embedded NUL bytes, and safe out-of-range index/`substr` clamping
+- `scarlett_array_tests` – `int[]` arrays: differential agreement with native C++ (fill/sum,
+  bubble sort, in-place reverse, dot product over two arrays), brace initialization `int a[]={...}`,
+  explicit `int a[N]` and dynamic `int a[n]` sizing, `len(a)`/`a.size()`, out-of-range read/write
+  behaviour, 1000-iteration fuzz, and tamper integrity
 - `scarlett_control_tests` – `do-while`, `break` and `continue` control flow
 - `scarlett_subset_ext_tests` – wider supported subset: `if`/`else-if` chains, arithmetic,
   comparison, logical and bitwise operators (`&`, `|`, `^`), compound assignments, nested loops,
   early returns, recursion and mutual recursion, `bool`/`char`/`void` functions, char arithmetic,
   clamped index/substr boundaries (fuzzed), chained methods, escapes including `\0`
 - `scarlett_unsupported_tests` – negative boundary tests (constructs outside the subset fail
-  cleanly instead of miscompiling): parse errors for arrays, pointers/references, floating point,
+  cleanly instead of miscompiling): parse errors for pointers/references, floating point,
   `++`/`--`, `const`, `switch`, local `struct`/`class`, ternary `?:`, casts, `sizeof`, comma
   operator, lambdas, `goto`, global variables; lowering errors for shifts, string
   `-`/`*`/`/`/`%`/logical/bitwise operators, unary operators on strings, unknown or misused methods
@@ -101,13 +106,13 @@ Run the whole suite with `ctest --test-dir build -C Release --output-on-failure`
 
 ## M4 scope
 
-Supported C++ subset: int/bool/void/char/string, arithmetic, bitwise (`&`, `|`, `^`) and
-comparisons (including lexicographic string ordering), compound assignments, local variables,
-if/else-if, while, do-while, for, break, continue, function calls, return, recursion (including
-mutual recursion). Protected functions work end-to-end through the ABI (arguments and result) and
-return the same result as the native version.
+Supported C++ subset: int/bool/void/char/string and local `int[]` arrays, arithmetic, bitwise
+(`&`, `|`, `^`) and comparisons (including lexicographic string ordering), compound assignments,
+local variables, if/else-if, while, do-while, for, break, continue, function calls, return,
+recursion (including mutual recursion). Protected functions work end-to-end through the ABI
+(arguments and result) and return the same result as the native version.
 
-Constructs outside this subset (arrays, pointers/references, floating point, `++`/`--`, `const`,
+Constructs outside this subset (pointers/references, floating point, `++`/`--`, `const`,
 `switch`, `struct`/`class`, ternary `?:`, casts, `sizeof`, comma operator, lambdas, globals, shifts,
 unsupported string operators/methods, non-lvalue assignment, `break`/`continue` outside loops) are
 rejected with an error at parse/lowering time, or fail cleanly at runtime for unknown functions and
@@ -163,6 +168,48 @@ Example (`examples/strings.cpp` and `tests/test_string_ext.cpp`):
 `back`) are VM built-ins — a source file using them compiles natively only after obfuscation (inside
 a protected function they are replaced by bytecode). Functions whose signature contains a string use
 the extended ABI (`scarlett_call_blob_str` / the `ints[]`+`strs[]` variant), as described above.
+
+### Arrays
+
+Local `int[]` arrays are supported inside protected functions. Supported operations:
+
+- declaration with an explicit size `int a[N];` (the elements start zeroed), where `N` may be a
+  constant or any runtime `int` expression (`int a[n];`, a Scarlett extension over standard C++),
+- brace initialization `int a[] = {1, 2, 3};` (size inferred) and `int a[5] = {1, 2};` (remaining
+  elements zeroed),
+- element read `a[i]` and in-place write `a[i] = v`,
+- length via `len(a)` / `size(a)` or the method form `a.size()`.
+
+Arrays have reference semantics: writing `a[i] = v` mutates the array in place (there is no array
+copy). Out-of-range accesses are safe — a read yields `0` and a write is a no-op, so protected code
+never reads or corrupts memory out of bounds. Arrays are function-local only; they are not (yet)
+passed across the ABI as parameters or return values. They are backed by a dedicated array heap in
+the VM runtime, separate from the string heap, via the `ANEW`/`AGET`/`ASET`/`ALEN` opcodes (bytecode
+format `v3`).
+
+Example (`examples/arrays.cpp` and `tests/test_array.cpp`):
+
+```cpp
+[[vm_protect]] int suma(int n) {
+    int a[64];
+    for (int i = 0; i < n; i = i + 1) a[i] = i * i;   // write
+    int s = 0;
+    for (int i = 0; i < n; i = i + 1) s = s + a[i];   // read
+    return s;
+}
+
+[[vm_protect]] int iloczyn_skalarny(int n) {
+    int a[] = {1, 2, 3, 4, 5, 6, 7, 8};               // brace init
+    int b[] = {8, 7, 6, 5, 4, 3, 2, 1};
+    int s = 0;
+    for (int i = 0; i < n; i = i + 1) s = s + a[i] * b[i];
+    return s;
+}
+```
+
+Because the example uses fixed-size C arrays and plain indexing, it compiles and runs identically
+whether built natively or after obfuscation. (`len(a)`/`a.size()` work in the VM subset but not on a
+native C array, so the example passes lengths explicitly.)
 
 ## Build pipelines
 

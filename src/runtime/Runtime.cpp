@@ -52,6 +52,8 @@ bool validateFunction(const VMFunction& fn, std::string& error) {
             case VMOp::SLEN:
             case VMOp::CTOS:
             case VMOp::ITOS:
+            case VMOp::ANEW:
+            case VMOp::ALEN:
                 valid = validReg(ins.dst, fn.regCount) && validReg(ins.a, fn.regCount);
                 break;
             case VMOp::ADD:
@@ -75,11 +77,13 @@ bool validateFunction(const VMFunction& fn, std::string& error) {
             case VMOp::SNE:
             case VMOp::SIDX:
             case VMOp::SCMP:
+            case VMOp::AGET:
                 valid = validReg(ins.dst, fn.regCount) &&
                         validReg(ins.a, fn.regCount) && validReg(ins.b, fn.regCount);
                 break;
             case VMOp::SSUB:
             case VMOp::SIDXSET:
+            case VMOp::ASET:
                 valid = validReg(ins.dst, fn.regCount) &&
                         validReg(ins.a, fn.regCount) && validReg(ins.b, fn.regCount) &&
                         validReg(ins.c, fn.regCount);
@@ -146,6 +150,11 @@ VM::Result executeModule(VMModule& mod, int funcIndex, const std::vector<long lo
         if (h >= 0 && h < (long long)heap.size()) return heap[(size_t)h];
         return std::string();
     };
+
+    // Sterta tablic int (odrebna od sterty napisow): rejestr trzyma uchwyt (indeks).
+    // Tablice maja semantyke referencji - ASET mutuje element w miejscu.
+    std::vector<std::vector<long long>> arrays;
+    constexpr long long kMaxArrayLen = 1 << 24;  // zabezpieczenie przed alokacja absurdalnego rozmiaru
 
     long long retval = 0;
     bool done = false;
@@ -322,6 +331,47 @@ VM::Result executeModule(VMModule& mod, int funcIndex, const std::vector<long lo
                 std::string y = handleStr(f.regs[ins.b]);
                 long long r = (x < y) ? -1 : ((x > y) ? 1 : 0);
                 f.regs[ins.dst] = r;
+                break;
+            }
+            case VMOp::ANEW: {
+                // alokacja nowej tablicy int wyzerowanej; uchwyt do rejestru docelowego
+                long long n = f.regs[ins.a];
+                if (n < 0) n = 0;
+                if (n > kMaxArrayLen) { res.ok=false; res.error="zbyt duza tablica"; return res; }
+                arrays.emplace_back((size_t)n, 0LL);
+                if (ins.dst >= 0 && ins.dst < (int)f.regs.size()) f.regs[ins.dst] = (long long)(arrays.size()-1);
+                break;
+            }
+            case VMOp::AGET: {
+                // odczyt elementu tablicy spod indeksu (uchwyt/indeks poza zakresem => 0)
+                long long h = f.regs[ins.a];
+                long long idx = f.regs[ins.b];
+                long long v = 0;
+                if (h >= 0 && h < (long long)arrays.size()) {
+                    const std::vector<long long>& arr = arrays[(size_t)h];
+                    if (idx >= 0 && idx < (long long)arr.size()) v = arr[(size_t)idx];
+                }
+                f.regs[ins.dst] = v;
+                break;
+            }
+            case VMOp::ASET: {
+                // zapis elementu tablicy w miejscu (semantyka referencji; poza zakresem => ignorowane)
+                long long h = f.regs[ins.a];
+                long long idx = f.regs[ins.b];
+                long long val = f.regs[ins.c];
+                if (h >= 0 && h < (long long)arrays.size()) {
+                    std::vector<long long>& arr = arrays[(size_t)h];
+                    if (idx >= 0 && idx < (long long)arr.size()) arr[(size_t)idx] = val;
+                }
+                if (ins.dst >= 0 && ins.dst < (int)f.regs.size()) f.regs[ins.dst] = h;
+                break;
+            }
+            case VMOp::ALEN: {
+                // dlugosc tablicy (uchwyt poza zakresem => 0)
+                long long h = f.regs[ins.a];
+                long long n = 0;
+                if (h >= 0 && h < (long long)arrays.size()) n = (long long)arrays[(size_t)h].size();
+                f.regs[ins.dst] = n;
                 break;
             }
             case VMOp::HALT:

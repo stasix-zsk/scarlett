@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-constexpr int VM_OP_COUNT = 38;
+constexpr int VM_OP_COUNT = 42;
 
 namespace scarlett {
 enum class VMOp : uint8_t {
@@ -31,6 +31,10 @@ enum class VMOp : uint8_t {
     SCMP,       // porzadek leksykograficzny: dst = znak(porownania) w -1/0/1
     BAND,       // bitowe AND: dst = a & b
     BOR,        // bitowe OR: dst = a | b
+    ANEW,       // alokacja tablicy int: dst = uchwyt nowej tablicy o dlugosci reg(a), wyzerowanej
+    AGET,       // odczyt elementu: dst = tab(a)[b]  (poza zakresem => 0)
+    ASET,       // zapis elementu: tab(a)[b] = c  (mutacja w miejscu; dst = a, semantyka referencji)
+    ALEN,       // dlugosc tablicy: dst = len(tab(a))  (wynik int)
     HALT,
     COUNT
 };
