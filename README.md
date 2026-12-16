@@ -84,6 +84,8 @@ Run the whole suite with `ctest --test-dir build -C Release --output-on-failure`
 - `scarlett_string_ext_tests` – extended string/char subset: indexing, lexicographic ordering,
   in-place mutation, methods (`length`/`size`/`empty`/`at`/`substr`/`append`/`push_back`/`clear`/
   `front`/`back`), `int`/`char` mixing, `+=`, value semantics, ABI trampolines, tamper integrity
+- `scarlett_string_escapes_tests` – escape sequences in string/char literals (simple, hex `\xHH`,
+  octal `\ooo`), embedded NUL bytes, and safe out-of-range index/`substr` clamping
 - `scarlett_array_tests` – `int[]` arrays: differential agreement with native C++ (fill/sum,
   bubble sort, in-place reverse, dot product over two arrays), brace initialization `int a[]={...}`,
   explicit `int a[N]` and dynamic `int a[n]` sizing, `len(a)`/`a.size()`, out-of-range read/write
@@ -121,7 +123,9 @@ division by zero; see `scarlett_unsupported_tests`.
 The `string` type (written as `string` or `std::string`) and the `char` type are first-class — they
 work for local variables, parameters and return values of protected functions. Supported operations:
 
-- string literals `"abc"` (escapes `\n \t \r \0 \\ \"`) and char literals `'a'` (same escapes),
+- string literals `"abc"` and char literals `'a'` with escapes `\n \t \r \a \b \f \v \\ \" \' \?`,
+  hex `\xHH...` and octal `\ooo` (`\0` is the NUL byte); embedded NUL bytes are preserved
+  (length counts them),
 - concatenation with `+`; mixing `int`/`bool`/`char` with a string converts the value to text
   (`int`/`bool` decimal, `char` a single character), e.g. `"n=" + 5` -> `"n=5"`,
 - equality `==` / inequality `!=` (result `bool`/`int`) and lexicographic ordering `<`, `>`, `<=`, `>=`,

@@ -72,6 +72,8 @@ Uruchom cały pakiet za pomocą`ctest --test-dir build -C Release --output-on-fa
 -   `scarlett_string_tests`– podstawowe operacje na stringach i ABI na stringach
 -   `scarlett_string_ext_tests`– rozszerzony podzbiór stringów/znaków: indeksowanie, porządkowanie leksykograficzne,
     mutacja miejscowa, metody (`length`/`size`/`empty`/`at`/`substr`/`append`/`push_back`/`clear`/`front`/`back`),`int`/`char`poufność,`+=`, semantyka wartości, trampoliny ABI, integralność sabotażu
+-   `scarlett_string_escapes_tests`– sekwencje ucieczki w literałach string/char (proste, hex`\xHH`,
+    osemkowe`\ooo`), osadzone bajty zerowe oraz bezpieczne klamrowanie indeksu/`substr`poza zakresem
 -   `scarlett_control_tests`–`do-while`,`break`I`continue`przepływ kontrolny
 -   `scarlett_subset_ext_tests`– szerszy obsługiwany podzbiór:`if`/`else-if`łańcuchy, arytmetyka,
     operatory porównania, logiczne i bitowe (`&`,`|`,`^`), przypisania złożone, zagnieżdżone pętle,
@@ -102,7 +104,9 @@ dzielenie przez zero; Widzieć`scarlett_unsupported_tests`.
 The`string`typ (zapisany jako`string`Lub`std::string`) i`char`typu są pierwszej klasy — oni
 praca dla zmiennych lokalnych, parametrów i wartości zwracanych chronionych funkcji. Obsługiwane operacje:
 
--   literały łańcuchowe`"abc"`(ucieka`\n \t \r \0 \\ \"`) i literały znakowe`'a'`(te same ucieczki),
+-   literały łańcuchowe`"abc"`i znakowe`'a'`z sekwencjami ucieczki`\n \t \r \a \b \f \v \\ \" \' \?`,
+    szesnastkowymi`\xHH...`i osemkowymi`\ooo`(`\0`to bajt zerowy); osadzone bajty zerowe są
+    zachowywane (długość je liczy),
 -   połączenie z`+`; Poufność`int`/`bool`/`char`z ciągiem konwertuje wartość na tekst
     (`int`/`bool`dziesiętny,`char`pojedynczy znak), np.`"n=" + 5`->`"n=5"`,
 -   równość`==`/ nierówność`!=`(wynik`bool`/`int`) i uporządkowanie leksykograficzne`<`,`>`,`<=`,`>=`,
