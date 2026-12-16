@@ -43,6 +43,10 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/out/arrays.protected.cpp)
     add_executable(arrays_protected out/arrays.protected.cpp)
     target_link_libraries(arrays_protected PRIVATE scarlett_runtime)
 endif()
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/out/switch.protected.cpp)
+    add_executable(switch_protected out/switch.protected.cpp)
+    target_link_libraries(switch_protected PRIVATE scarlett_runtime)
+endif()
 
 # Tests
 enable_testing()
@@ -85,6 +89,10 @@ add_test(NAME scarlett_subset_ext_tests COMMAND scarlett_subset_ext_tests)
 add_executable(scarlett_unsupported_tests tests/test_unsupported.cpp)
 target_link_libraries(scarlett_unsupported_tests PRIVATE scarlett_runtime)
 add_test(NAME scarlett_unsupported_tests COMMAND scarlett_unsupported_tests)
+
+add_executable(scarlett_switch_tests tests/test_switch.cpp)
+target_link_libraries(scarlett_switch_tests PRIVATE scarlett_runtime)
+add_test(NAME scarlett_switch_tests COMMAND scarlett_switch_tests)
 
 add_executable(scarlett_array_tests tests/test_array.cpp)
 target_link_libraries(scarlett_array_tests PRIVATE scarlett_runtime)

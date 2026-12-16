@@ -90,7 +90,7 @@ int main() {
     expectParseError("postfix increment", body("int i = 0; i++; return i;"));
     expectParseError("prefix increment", body("int i = 0; ++i; return i;"));
     expectParseError("const local", body("const int x = 1; return x;"));
-    expectParseError("switch statement", body("int x = 1; switch (x) { case 1: return 1; default: return 0; }"));
+    // uwaga: "switch/case/default" to teraz obslugiwana funkcjonalnosc - zob. scarlett_switch_tests
     expectParseError("local struct", body("struct S { int x; }; return 0;"));
     expectParseError("local class", body("class C { int x; }; return 0;"));
     expectParseError("ternary operator", body("return 1 > 0 ? 1 : 0;"));

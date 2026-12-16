@@ -42,8 +42,9 @@ for `scarlett_runtime`/`scarlett`).
 
 The project already provides conditional CMake targets for the examples in `examples/`:
 `demo_protected` (from `out/demo.protected.cpp`), `more_protected` (from `out/more.protected.cpp`),
-`strings_protected` (from `out/strings.protected.cpp`) and `arrays_protected` (from
-`out/arrays.protected.cpp`). They appear in the build only after the
+`strings_protected` (from `out/strings.protected.cpp`), `arrays_protected` (from
+`out/arrays.protected.cpp`) and `switch_protected` (from `out/switch.protected.cpp`).
+They appear in the build only after the
 corresponding `.protected.cpp` file has been generated and the project reconfigured:
 
 ```powershell
@@ -91,13 +92,17 @@ Run the whole suite with `ctest --test-dir build -C Release --output-on-failure`
   explicit `int a[N]` and dynamic `int a[n]` sizing, `len(a)`/`a.size()`, out-of-range read/write
   behaviour, 1000-iteration fuzz, and tamper integrity
 - `scarlett_control_tests` – `do-while`, `break` and `continue` control flow
+- `scarlett_switch_tests` – `switch`/`case`/`default`: differential agreement with native C++
+  (dispatch, fallthrough, `break` ending fallthrough, `switch` inside a loop where `break` ends the
+  `switch` while `continue` targets the loop, `switch` on `char`, nested `switch`, default-only and
+  no-match-without-default), 1000-iteration fuzz, and tamper integrity
 - `scarlett_subset_ext_tests` – wider supported subset: `if`/`else-if` chains, arithmetic,
   comparison, logical and bitwise operators (`&`, `|`, `^`), compound assignments, nested loops,
   early returns, recursion and mutual recursion, `bool`/`char`/`void` functions, char arithmetic,
   clamped index/substr boundaries (fuzzed), chained methods, escapes including `\0`
 - `scarlett_unsupported_tests` – negative boundary tests (constructs outside the subset fail
   cleanly instead of miscompiling): parse errors for pointers/references, floating point,
-  `++`/`--`, `const`, `switch`, local `struct`/`class`, ternary `?:`, casts, `sizeof`, comma
+  `++`/`--`, `const`, local `struct`/`class`, ternary `?:`, casts, `sizeof`, comma
   operator, lambdas, `goto`, global variables; lowering errors for shifts, string
   `-`/`*`/`/`/`%`/logical/bitwise operators, unary operators on strings, unknown or misused methods
   (`find`, `insert`, `erase`, `replace`, `pop_back`, `resize`, `compare`, `c_str`, wrong arity),
@@ -108,12 +113,12 @@ Run the whole suite with `ctest --test-dir build -C Release --output-on-failure`
 
 Supported C++ subset: int/bool/void/char/string and local `int[]` arrays, arithmetic, bitwise
 (`&`, `|`, `^`) and comparisons (including lexicographic string ordering), compound assignments,
-local variables, if/else-if, while, do-while, for, break, continue, function calls, return,
-recursion (including mutual recursion). Protected functions work end-to-end through the ABI
+local variables, if/else-if, while, do-while, for, switch/case/default (with fallthrough), break,
+continue, function calls, return, recursion (including mutual recursion). Protected functions work end-to-end through the ABI
 (arguments and result) and return the same result as the native version.
 
 Constructs outside this subset (pointers/references, floating point, `++`/`--`, `const`,
-`switch`, `struct`/`class`, ternary `?:`, casts, `sizeof`, comma operator, lambdas, globals, shifts,
+`struct`/`class`, ternary `?:`, casts, `sizeof`, comma operator, lambdas, globals, shifts,
 unsupported string operators/methods, non-lvalue assignment, `break`/`continue` outside loops) are
 rejected with an error at parse/lowering time, or fail cleanly at runtime for unknown functions and
 division by zero; see `scarlett_unsupported_tests`.
@@ -210,6 +215,34 @@ Example (`examples/arrays.cpp` and `tests/test_array.cpp`):
 Because the example uses fixed-size C arrays and plain indexing, it compiles and runs identically
 whether built natively or after obfuscation. (`len(a)`/`a.size()` work in the VM subset but not on a
 native C array, so the example passes lengths explicitly.)
+
+### Switch
+
+`switch`/`case`/`default` statements are supported inside protected functions with standard C++
+semantics: the switch value is evaluated once, matched against each `case` label (integer/`char`
+constants), and control enters the matching clause — or `default` (which may appear in any
+position), or past the `switch` if nothing matches and there is no `default`. Execution falls
+through from one clause into the next unless a `break` ends it. A `break` leaves the nearest
+enclosing `switch` or loop; a `continue` inside a `switch` targets the enclosing loop, as in C++.
+`switch` lowers to the existing comparison/branch opcodes, so it needs no new bytecode and does not
+change the bytecode format.
+
+Example (`examples/switch.cpp` and `tests/test_switch.cpp`):
+
+```cpp
+[[vm_protect]] int grade(int score) {
+    int pts = 0;
+    switch (score / 10) {
+        case 10:
+        case 9:  pts = 5; break;   // grouped labels (fallthrough into the shared body)
+        case 8:  pts = 4; break;
+        case 7:  pts = 3; break;
+        case 6:  pts = 2; break;
+        default: pts = 1;          // below 60
+    }
+    return pts;
+}
+```
 
 ## Build pipelines
 
