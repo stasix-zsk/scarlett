@@ -10,14 +10,15 @@
 namespace scarlett {
 
 struct Expr {
-    enum Kind { IntLit, BoolLit, StrLit, Var, Binary, Unary, Call } kind;
-    long long intVal = 0;          // wartosc dla IntLit
+    enum Kind { IntLit, BoolLit, StrLit, CharLit, Var, Binary, Unary, Call, Index } kind;
+    long long intVal = 0;          // wartosc dla IntLit (dla CharLit: kod znaku)
     bool boolVal = false;          // wartosc dla BoolLit
     std::string strVal;            // wartosc dla StrLit (tresc literalu napisowego)
     std::string name;              // nazwa zmiennej (Var) lub funkcji (Call)
     std::string op;                // operator dla Binary/Unary (np. "+", "!")
     std::shared_ptr<Expr> left, right, operand;
     std::vector<std::shared_ptr<Expr>> args;
+    bool method = false;           // Call wywolany skladnia kropkowa (obj.metoda(...))
 };
 
 struct Stmt {

@@ -26,6 +26,8 @@ static VMOp mapOp(IROp op) {
         case IROp::AND: return VMOp::AND;
         case IROp::OR: return VMOp::OR;
         case IROp::XOR: return VMOp::XOR;
+        case IROp::BAND: return VMOp::BAND;
+        case IROp::BOR: return VMOp::BOR;
         case IROp::NOT: return VMOp::NOT;
         case IROp::JMP: return VMOp::JMP;
         case IROp::JMPIF: return VMOp::JMPIF;
@@ -37,6 +39,12 @@ static VMOp mapOp(IROp op) {
         case IROp::SLEN: return VMOp::SLEN;
         case IROp::SEQ: return VMOp::SEQ;
         case IROp::SNE: return VMOp::SNE;
+        case IROp::SIDX: return VMOp::SIDX;
+        case IROp::SIDXSET: return VMOp::SIDXSET;
+        case IROp::SSUB: return VMOp::SSUB;
+        case IROp::CTOS: return VMOp::CTOS;
+        case IROp::ITOS: return VMOp::ITOS;
+        case IROp::SCMP: return VMOp::SCMP;
         default: return VMOp::NOP;
     }
 }
@@ -79,6 +87,7 @@ VMModule lowerToVM(const IRModule& ir) {
             vi.dst = ins.dst;
             vi.a = ins.a;
             vi.b = ins.b;
+            vi.c = ins.c;
             vi.imm = ins.imm;
             vi.args = ins.args;
             vi.func = ins.func;

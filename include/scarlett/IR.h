@@ -17,11 +17,13 @@ enum class IROp {
     ADD, SUB, MUL, DIV, MOD,
     NEG,
     CMPEQ, CMPNE, CMPLT, CMPLE, CMPGT, CMPGE,
-    AND, OR, XOR, NOT,
+    AND, OR, XOR, NOT, BAND, BOR,
     JMP, JMPIF,
     CALL, RET, RETV,
     LOADS,                  // zaladuj literal napisowy (imm = indeks w puli stringow)
     SCAT, SLEN, SEQ, SNE,   // konkatenacja / dlugosc / rownosc / nierownosc napisow
+    SIDX, SIDXSET, SSUB,    // indeksowanie: odczyt znaku / zapis znaku / podciag
+    CTOS, ITOS, SCMP,       // char->string / int->string / porzadek leksykograficzny
     LABEL
 };
 
@@ -30,6 +32,7 @@ struct IRInst {
     int dst = -1;
     int a = -1;
     int b = -1;
+    int c = -1;
     long long imm = 0;
     std::string label;      // nazwa etykiety (dla LABEL/JMP/JMPIF)
     std::string func;       // nazwa funkcji (dla CALL)
@@ -50,6 +53,7 @@ struct IRFunction {
 
 struct IRModule {
     std::vector<IRFunction> functions;
+    std::string error;          // pierwszy blad tlumaczenia (puste = sukces)
 
     IRFunction* find(const std::string& name) {
         // szuka funkcji po nazwie liniowo po calej liscie

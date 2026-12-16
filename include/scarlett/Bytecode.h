@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-constexpr int VM_OP_COUNT = 30;
+constexpr int VM_OP_COUNT = 38;
 
 namespace scarlett {
 enum class VMOp : uint8_t {
@@ -23,13 +23,21 @@ enum class VMOp : uint8_t {
     SLEN,       // dlugosc: dst = len(str(a))  (wynik int)
     SEQ,        // rownosc napisow: dst = (str(a)==str(b)) ? 1 : 0
     SNE,        // nierownosc napisow: dst = (str(a)!=str(b)) ? 1 : 0
+    SIDX,       // indeksowanie: dst = kod znaku str(a)[b]
+    SIDXSET,    // zapis znaku: dst = kopia str(a) z [b]=c
+    SSUB,       // podciag: dst = str(a).substr(b, c) (c < 0 => do konca)
+    CTOS,       // char -> string: dst = jednobajtowy napis z kodu a
+    ITOS,       // int -> string: dst = dziesietna reprezentacja a
+    SCMP,       // porzadek leksykograficzny: dst = znak(porownania) w -1/0/1
+    BAND,       // bitowe AND: dst = a & b
+    BOR,        // bitowe OR: dst = a | b
     HALT,
     COUNT
 };
 
 struct VMInst {
     VMOp op = VMOp::NOP;
-    int dst = -1, a = -1, b = -1;   // indeksy rejestrow docelowego/zrodlowych
+    int dst = -1, a = -1, b = -1, c = -1;   // indeksy rejestrow docelowego/zrodlowych
     long long imm = 0;              // wartosc natychmiastowa (dla LOADI)
     int target = -1;                // docelowy adres instrukcji (dla JMP/JMPIF)
     std::string func;               // nazwa funkcji (dla CALL, gdy funcIndex nieznany)

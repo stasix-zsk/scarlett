@@ -25,7 +25,7 @@ void Parser::tokenize() {
         if (isIdentStart(c)) {
             size_t j=i; while (j<src_.size() && isIdentChar(src_[j])) ++j; // zbiera znaki identyfikatora
             t.type=Token::Ident; t.text=src_.substr(i,j-i); i=j;
-            if (t.text=="int"||t.text=="bool"||t.text=="void"||t.text=="string"||t.text=="if"||t.text=="else"||t.text=="while"||t.text=="do"||t.text=="for"||t.text=="break"||t.text=="continue"||t.text=="return"||t.text=="true"||t.text=="false") t.type=Token::Kw;
+            if (t.text=="int"||t.text=="bool"||t.text=="void"||t.text=="string"||t.text=="char"||t.text=="if"||t.text=="else"||t.text=="while"||t.text=="do"||t.text=="for"||t.text=="break"||t.text=="continue"||t.text=="return"||t.text=="true"||t.text=="false") t.type=Token::Kw;
             // ergonomia podzbioru: "std::string" (z dowolnymi odstepami) traktujemy
             // jak pojedynczy typ "string", by akceptowac naturalny zapis C++.
             if (t.text=="std") {
@@ -60,9 +60,30 @@ void Parser::tokenize() {
                 } else { s+=src_[j]; ++j; }
             }
             t.type=Token::Str; t.text=s; i=j+1;
+        } else if (c=='\'') {
+            size_t j=i+1; unsigned char code=0;
+            // pojedynczy znak w apostrofach, z podstawowymi sekwencjami ucieczki
+            if (j<src_.size() && src_[j]=='\\' && j+1<src_.size()) {
+                char e=src_[j+1];
+                switch (e) {
+                    case 'n': code='\n'; break;
+                    case 't': code='\t'; break;
+                    case 'r': code='\r'; break;
+                    case '0': code='\0'; break;
+                    case '\\': code='\\'; break;
+                    case '\'': code='\''; break;
+                    case '"': code='"'; break;
+                    default: code=(unsigned char)e; break;
+                }
+                j+=2;
+            } else if (j<src_.size()) {
+                code=(unsigned char)src_[j]; ++j;
+            }
+            while (j<src_.size() && src_[j]!='\'') ++j; // pomija ewentualne znaki do zamykajacego apostrofu
+            t.type=Token::Char; t.text=std::to_string((unsigned)code); i=j+1;
         } else {
             std::string two = src_.substr(i,2);
-            if (two=="=="||two=="!="||two=="<="||two==">="||two=="&&"||two=="||"||two=="<<"||two==">>"||two=="::") { t.type=Token::Op; t.text=two; i+=2; }
+            if (two=="=="||two=="!="||two=="<="||two==">="||two=="&&"||two=="||"||two=="<<"||two==">>"||two=="::"||two=="+="||two=="-="||two=="*="||two=="/="||two=="%="||two=="->") { t.type=Token::Op; t.text=two; i+=2; }
             else if (c=='['||c==']'||c=='('||c==')'||c=='{'||c=='}'||c==';'||c==','||c=='=') { t.type=Token::Punct; t.text=std::string(1,c); i++; }
             else { t.type=Token::Op; t.text=std::string(1,c); i++; }
         }
@@ -87,6 +108,7 @@ ValueType Parser::parseType(){
     if (t.text=="bool") return ValueType::Bool;
     if (t.text=="void") return ValueType::Void;
     if (t.text=="string") return ValueType::Str;
+    if (t.text=="char") return ValueType::Char;
     if (error_.empty()) error_="expected type";
     return ValueType::Int;
 }
@@ -96,7 +118,7 @@ Program Parser::parse(){
     // petla glowna: znajduje i parsuje kolejne definicje funkcji do konca pliku
     while (peek().type!=Token::Eof) {
         // petla pomija wszystko, co nie jest poczatkiem typu/atrybutu [[...]]
-        while (peek().type!=Token::Eof && !(peek().text=="int"||peek().text=="bool"||peek().text=="void"||peek().text=="string"||peek().text=="[")) {
+        while (peek().type!=Token::Eof && !(peek().text=="int"||peek().text=="bool"||peek().text=="void"||peek().text=="string"||peek().text=="char"||peek().text=="[")) {
             next();
         }
         if (peek().type==Token::Eof) break;
@@ -211,7 +233,7 @@ std::shared_ptr<Stmt> Parser::parseStmt(){
         auto s=std::make_shared<Stmt>(); s->kind=Stmt::For;
         // klauzula inicjujaca: deklaracja zmiennej (int/bool) albo wyrazenie, moze byc pusta
         if (peek().text!=";") {
-            if (peek().text=="int"||peek().text=="bool"||peek().text=="void"||peek().text=="string") {
+            if (peek().text=="int"||peek().text=="bool"||peek().text=="void"||peek().text=="string"||peek().text=="char") {
                 ValueType t=parseType();
                 auto d=std::make_shared<Stmt>(); d->kind=Stmt::VarDecl; d->type=t;
                 if (peek().type==Token::Ident) d->name=next().text;
@@ -242,7 +264,7 @@ std::shared_ptr<Stmt> Parser::parseStmt(){
     }
     if (peek().text==";") { next(); auto s=std::make_shared<Stmt>(); s->kind=Stmt::Block; return s; } // pusta instrukcja, np. cialo for(;;); lub while(cond);
     if (peek().text=="{") return parseBlock();
-    if (peek().text=="int"||peek().text=="bool"||peek().text=="void"||peek().text=="string") {
+    if (peek().text=="int"||peek().text=="bool"||peek().text=="void"||peek().text=="string"||peek().text=="char") {
         ValueType t=parseType();
         auto s=std::make_shared<Stmt>(); s->kind=Stmt::VarDecl; s->type=t;
         if (peek().type==Token::Ident) s->name=next().text;
@@ -260,6 +282,14 @@ std::shared_ptr<Expr> Parser::parseExpr(){ return parseAssign(); }
 
 std::shared_ptr<Expr> Parser::parseAssign(){
     auto e=parseOr();
+    // operatory zlozone (+=, -=, *=, /=, %=) desugaryzowane do x = x op rhs
+    if (peek().text=="+="||peek().text=="-="||peek().text=="*="||peek().text=="/="||peek().text=="%=") {
+        std::string cop=next().text;
+        auto rhs=parseAssign();
+        auto sum=std::make_shared<Expr>(); sum->kind=Expr::Binary; sum->op=cop.substr(0,1); sum->left=e; sum->right=rhs;
+        auto a=std::make_shared<Expr>(); a->kind=Expr::Binary; a->op="="; a->left=e; a->right=sum;
+        return a;
+    }
     if (peek().text=="=") {
         next();
         auto rhs=parseAssign();
@@ -275,9 +305,27 @@ std::shared_ptr<Expr> Parser::parseOr(){
     return e;
 }
 std::shared_ptr<Expr> Parser::parseAnd(){
-    auto e=parseEq();
+    auto e=parseBitOr();
     // petla laczy kolejne skladniki operatorem && (lewostronnie)
-    while (peek().text=="&&") { next(); auto r=parseEq(); auto b=std::make_shared<Expr>(); b->kind=Expr::Binary; b->op="&&"; b->left=e; b->right=r; e=b; }
+    while (peek().text=="&&") { next(); auto r=parseBitOr(); auto b=std::make_shared<Expr>(); b->kind=Expr::Binary; b->op="&&"; b->left=e; b->right=r; e=b; }
+    return e;
+}
+std::shared_ptr<Expr> Parser::parseBitOr(){
+    auto e=parseBitXor();
+    // petla laczy kolejne skladniki operatorem | (lewostronnie)
+    while (peek().text=="|") { next(); auto r=parseBitXor(); auto b=std::make_shared<Expr>(); b->kind=Expr::Binary; b->op="|"; b->left=e; b->right=r; e=b; }
+    return e;
+}
+std::shared_ptr<Expr> Parser::parseBitXor(){
+    auto e=parseBitAnd();
+    // petla laczy kolejne skladniki operatorem ^ (lewostronnie)
+    while (peek().text=="^") { next(); auto r=parseBitAnd(); auto b=std::make_shared<Expr>(); b->kind=Expr::Binary; b->op="^"; b->left=e; b->right=r; e=b; }
+    return e;
+}
+std::shared_ptr<Expr> Parser::parseBitAnd(){
+    auto e=parseEq();
+    // petla laczy kolejne skladniki operatorem & (lewostronnie)
+    while (peek().text=="&") { next(); auto r=parseEq(); auto b=std::make_shared<Expr>(); b->kind=Expr::Binary; b->op="&"; b->left=e; b->right=r; e=b; }
     return e;
 }
 std::shared_ptr<Expr> Parser::parseEq(){
@@ -313,50 +361,84 @@ std::shared_ptr<Expr> Parser::parseMul(){
     return e;
 }
 std::shared_ptr<Expr> Parser::parseUnary(){
-    if (peek().text=="-"||peek().text=="!" ) {
+    if (peek().type==Token::Op && (peek().text=="-"||peek().text=="!")) {
         std::string op=next().text; auto e=parseUnary(); auto u=std::make_shared<Expr>(); u->kind=Expr::Unary; u->op=op; u->operand=e; return u;
     }
     return parsePrimary();
 }
 std::shared_ptr<Expr> Parser::parsePrimary(){
+    std::shared_ptr<Expr> e;
     if (peek().type==Token::Number) {
-        auto e=std::make_shared<Expr>(); e->kind=Expr::IntLit; e->intVal=std::stoll(next().text); return e;
-    }
-    if (peek().type==Token::Str) {
+        e=std::make_shared<Expr>(); e->kind=Expr::IntLit; e->intVal=std::stoll(next().text);
+    } else if (peek().type==Token::Str) {
         std::string s=next().text;
-        auto e=std::make_shared<Expr>(); e->kind=Expr::StrLit; e->strVal=s; return e;
-    }
-    if (peek().text=="true") { next(); auto e=std::make_shared<Expr>(); e->kind=Expr::BoolLit; e->boolVal=true; return e; }
-    if (peek().text=="false") { next(); auto e=std::make_shared<Expr>(); e->kind=Expr::BoolLit; e->boolVal=false; return e; }
-    if (peek().type==Token::Ident) {
+        e=std::make_shared<Expr>(); e->kind=Expr::StrLit; e->strVal=s;
+    } else if (peek().type==Token::Char) {
+        e=std::make_shared<Expr>(); e->kind=Expr::CharLit; e->intVal=std::stoll(next().text);
+    } else if (peek().text=="true") {
+        next(); e=std::make_shared<Expr>(); e->kind=Expr::BoolLit; e->boolVal=true;
+    } else if (peek().text=="false") {
+        next(); e=std::make_shared<Expr>(); e->kind=Expr::BoolLit; e->boolVal=false;
+    } else if (peek().type==Token::Ident) {
         std::string name=next().text;
-        // petla dokleja kolejne czlony nazwy po ::, . lub ->
-        while (peek().text=="::" || peek().text=="." || peek().text=="->") {
+        // kwalifikacja przez :: (np. foo::bar) - skleja czlony nazwy
+        while (peek().text=="::") {
             next();
             if (peek().type==Token::Ident) name += next().text;
             else break;
         }
         if (peek().text=="(") {
             next();
-            auto e=std::make_shared<Expr>(); e->kind=Expr::Call; e->name=name;
+            e=std::make_shared<Expr>(); e->kind=Expr::Call; e->name=name;
+            // miejsce na liste argumentow wypelnia wspolna petla ponizej
+            std::vector<std::shared_ptr<Expr>> callArgs;
             if (peek().text!=")") {
-                // petla parsuje liste argumentow wywolania rozdzielonych przecinkami
                 while (true) {
-                    e->args.push_back(parseExpr());
+                    callArgs.push_back(parseExpr());
                     if (!match(",")) break;
                 }
             }
             expect(")");
-            return e;
+            e->args = callArgs;
+        } else {
+            e=std::make_shared<Expr>(); e->kind=Expr::Var; e->name=name;
         }
-        auto e=std::make_shared<Expr>(); e->kind=Expr::Var; e->name=name; return e;
+    } else if (peek().text=="(") {
+        next(); e=parseExpr(); expect(")");
+    } else {
+        if (error_.empty()) error_="unexpected token "+peek().text+" at pos "+std::to_string(peek().pos);
+        next();
+        e=std::make_shared<Expr>();
     }
-    if (peek().text=="(") {
-        next(); auto e=parseExpr(); expect(")"); return e;
+    // petla postfiksowa: indeksowanie [i] oraz wywolania metod obj.metoda(...)
+    while (true) {
+        if (peek().text=="[") {
+            next();
+            auto idx=parseExpr();
+            expect("]");
+            auto ix=std::make_shared<Expr>(); ix->kind=Expr::Index; ix->left=e; ix->right=idx;
+            e=ix;
+        } else if (peek().text=="." || peek().text=="->") {
+            next();
+            if (peek().type!=Token::Ident) { if (error_.empty()) error_="expected method name"; break; }
+            std::string mname=next().text;
+            if (peek().text!="(") { if (error_.empty()) error_="expected ( after method name"; break; }
+            next();
+            auto c=std::make_shared<Expr>(); c->kind=Expr::Call; c->name=mname; c->method=true;
+            c->args.push_back(e); // odbiorca (this) jest pierwszym argumentem
+            if (peek().text!=")") {
+                while (true) {
+                    c->args.push_back(parseExpr());
+                    if (!match(",")) break;
+                }
+            }
+            expect(")");
+            e=c;
+        } else {
+            break;
+        }
     }
-    if (error_.empty()) error_="unexpected token "+peek().text;
-    next();
-    return std::make_shared<Expr>();
+    return e;
 }
 
 }

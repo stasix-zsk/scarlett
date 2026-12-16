@@ -61,6 +61,18 @@ add_executable(scarlett_string_tests tests/test_string.cpp)
 target_link_libraries(scarlett_string_tests PRIVATE scarlett_runtime)
 add_test(NAME scarlett_string_tests COMMAND scarlett_string_tests)
 
+add_executable(scarlett_string_ext_tests tests/test_string_ext.cpp)
+target_link_libraries(scarlett_string_ext_tests PRIVATE scarlett_runtime)
+add_test(NAME scarlett_string_ext_tests COMMAND scarlett_string_ext_tests)
+
 add_executable(scarlett_control_tests tests/test_control.cpp)
 target_link_libraries(scarlett_control_tests PRIVATE scarlett_runtime)
 add_test(NAME scarlett_control_tests COMMAND scarlett_control_tests)
+
+add_executable(scarlett_subset_ext_tests tests/test_subset_ext.cpp)
+target_link_libraries(scarlett_subset_ext_tests PRIVATE scarlett_runtime)
+add_test(NAME scarlett_subset_ext_tests COMMAND scarlett_subset_ext_tests)
+
+add_executable(scarlett_unsupported_tests tests/test_unsupported.cpp)
+target_link_libraries(scarlett_unsupported_tests PRIVATE scarlett_runtime)
+add_test(NAME scarlett_unsupported_tests COMMAND scarlett_unsupported_tests)

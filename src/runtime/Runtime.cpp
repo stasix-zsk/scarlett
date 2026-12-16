@@ -88,6 +88,8 @@ VM::Result executeModule(VMModule& mod, int funcIndex, const std::vector<long lo
             case VMOp::AND: f.regs[ins.dst]= (f.regs[ins.a]&&f.regs[ins.b])?1:0; break;
             case VMOp::OR: f.regs[ins.dst]= (f.regs[ins.a]||f.regs[ins.b])?1:0; break;
             case VMOp::XOR: f.regs[ins.dst]= (f.regs[ins.a]^f.regs[ins.b]); break;
+            case VMOp::BAND: f.regs[ins.dst]= (f.regs[ins.a]&f.regs[ins.b]); break;
+            case VMOp::BOR: f.regs[ins.dst]= (f.regs[ins.a]|f.regs[ins.b]); break;
             case VMOp::NOT: f.regs[ins.dst]= (!f.regs[ins.a])?1:0; break;
             case VMOp::JMP:
                 f.pc = (size_t)ins.target; break;
@@ -160,6 +162,60 @@ VM::Result executeModule(VMModule& mod, int funcIndex, const std::vector<long lo
                 f.regs[ins.dst] = (handleStr(f.regs[ins.a]) == handleStr(f.regs[ins.b])) ? 1 : 0; break;
             case VMOp::SNE:
                 f.regs[ins.dst] = (handleStr(f.regs[ins.a]) != handleStr(f.regs[ins.b])) ? 1 : 0; break;
+            case VMOp::SIDX: {
+                // odczyt kodu znaku spod indeksu (poza zakresem => 0)
+                std::string sv = handleStr(f.regs[ins.a]);
+                long long idx = f.regs[ins.b];
+                long long code = 0;
+                if (idx >= 0 && idx < (long long)sv.size()) code = (unsigned char)sv[(size_t)idx];
+                f.regs[ins.dst] = code;
+                break;
+            }
+            case VMOp::SIDXSET: {
+                // zapis znaku na kopii napisu (nowy uchwyt => semantyka wartosci)
+                std::string sv = handleStr(f.regs[ins.a]);
+                long long idx = f.regs[ins.b];
+                long long ch = f.regs[ins.c];
+                if (idx >= 0 && idx < (long long)sv.size()) sv[(size_t)idx] = (char)(unsigned char)ch;
+                heap.push_back(std::move(sv));
+                if (ins.dst >= 0 && ins.dst < (int)f.regs.size()) f.regs[ins.dst] = (long long)(heap.size()-1);
+                break;
+            }
+            case VMOp::SSUB: {
+                // podciag: dlugosc < 0 oznacza "az do konca"
+                std::string sv = handleStr(f.regs[ins.a]);
+                long long pos = f.regs[ins.b];
+                long long len = f.regs[ins.c];
+                if (pos < 0) pos = 0;
+                if (pos > (long long)sv.size()) pos = (long long)sv.size();
+                size_t n = (len < 0) ? std::string::npos : (size_t)len;
+                std::string out = sv.substr((size_t)pos, n);
+                heap.push_back(std::move(out));
+                if (ins.dst >= 0 && ins.dst < (int)f.regs.size()) f.regs[ins.dst] = (long long)(heap.size()-1);
+                break;
+            }
+            case VMOp::CTOS: {
+                // char (kod) -> jednobajtowy napis na stercie
+                std::string out(1, (char)(unsigned char)f.regs[ins.a]);
+                heap.push_back(std::move(out));
+                if (ins.dst >= 0 && ins.dst < (int)f.regs.size()) f.regs[ins.dst] = (long long)(heap.size()-1);
+                break;
+            }
+            case VMOp::ITOS: {
+                // int -> dziesietna reprezentacja napisowa
+                std::string out = std::to_string(f.regs[ins.a]);
+                heap.push_back(std::move(out));
+                if (ins.dst >= 0 && ins.dst < (int)f.regs.size()) f.regs[ins.dst] = (long long)(heap.size()-1);
+                break;
+            }
+            case VMOp::SCMP: {
+                // porzadek leksykograficzny: -1 / 0 / 1
+                std::string x = handleStr(f.regs[ins.a]);
+                std::string y = handleStr(f.regs[ins.b]);
+                long long r = (x < y) ? -1 : ((x > y) ? 1 : 0);
+                f.regs[ins.dst] = r;
+                break;
+            }
             case VMOp::HALT:
                 done = true; break;
             default:

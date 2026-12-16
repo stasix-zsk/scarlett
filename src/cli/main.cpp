@@ -45,6 +45,7 @@ static std::string typeStr(scarlett::ValueType t) {
     if (t == ValueType::Int) return "int";
     if (t == ValueType::Bool) return "bool";
     if (t == ValueType::Str) return "std::string";
+    if (t == ValueType::Char) return "char";
     return "void";
 }
 
@@ -101,6 +102,10 @@ int main(int argc, char** argv) {
     }
 
     scarlett::IRModule ir = scarlett::lowerProgram(prog, aliases);
+    if (!ir.error.empty()) {
+        std::cerr << "blad tlumaczenia: " << ir.error << "\n";
+        return 1;
+    }
     scarlett::VMModule vm = scarlett::lowerToVM(ir);
     scarlett::EncodeResult enc = scarlett::encodeModule(vm, seed);
 

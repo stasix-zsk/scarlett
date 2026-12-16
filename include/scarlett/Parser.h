@@ -9,7 +9,7 @@
 namespace scarlett {
 
 struct Token {
-    enum Type { Kw, Ident, Number, Str, Op, Punct, Eof } type;
+    enum Type { Kw, Ident, Number, Str, Char, Op, Punct, Eof } type;
     std::string text;
     size_t pos = 0;  // pozycja w oryginalnym zrodle (do wyciecia kodu niechronionych funkcji)
 };
@@ -42,6 +42,9 @@ private:
     std::shared_ptr<Expr> parseAssign();
     std::shared_ptr<Expr> parseOr();
     std::shared_ptr<Expr> parseAnd();
+    std::shared_ptr<Expr> parseBitOr();
+    std::shared_ptr<Expr> parseBitXor();
+    std::shared_ptr<Expr> parseBitAnd();
     std::shared_ptr<Expr> parseEq();
     std::shared_ptr<Expr> parseRel();
     std::shared_ptr<Expr> parseAdd();

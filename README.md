@@ -40,9 +40,10 @@ as a static byte array.
 from the `scarlett_runtime` library, so it must be linked against it (just like in `CMakeLists.txt`
 for `scarlett_runtime`/`scarlett`).
 
-The project already provides conditional CMake targets for the examples in `examples/`: `demo_protected`
-(from `out/demo.protected.cpp`) and `more_protected` (from `out/more.protected.cpp`). They appear in the
-build only after the corresponding `.protected.cpp` file has been generated and the project reconfigured:
+The project already provides conditional CMake targets for the examples in `examples/`:
+`demo_protected` (from `out/demo.protected.cpp`), `more_protected` (from `out/more.protected.cpp`) and
+`strings_protected` (from `out/strings.protected.cpp`). They appear in the build only after the
+corresponding `.protected.cpp` file has been generated and the project reconfigured:
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022"
@@ -71,52 +72,93 @@ for `demo` and `more`, not generated automatically for arbitrary file names.
 
 ## Tests
 
-- `scarlett_tests` – VM, recursion, integrity
-- `scarlett_diff_tests` – agreement with the native version
-- `scarlett_fuzz_tests` – 1000 iterations
-- `scarlett_for_tests` – `for` loop lowering and execution
+Run the whole suite with `ctest --test-dir build -C Release --output-on-failure` (or against
+`build-debug`, where internal assertions are also active). Test binaries:
+
+- `scarlett_tests` – VM basics, recursion, tamper/integrity checks
+- `scarlett_diff_tests` – differential agreement with native C++ for loops and arithmetic
+- `scarlett_fuzz_tests` – 1000 randomized differential iterations
+- `scarlett_for_tests` – `for` loop lowering and execution (empty clauses, `break`/`continue`, fuzz)
+- `scarlett_string_tests` – basic string operations and string ABI
+- `scarlett_string_ext_tests` – extended string/char subset: indexing, lexicographic ordering,
+  in-place mutation, methods (`length`/`size`/`empty`/`at`/`substr`/`append`/`push_back`/`clear`/
+  `front`/`back`), `int`/`char` mixing, `+=`, value semantics, ABI trampolines, tamper integrity
+- `scarlett_control_tests` – `do-while`, `break` and `continue` control flow
+- `scarlett_subset_ext_tests` – wider supported subset: `if`/`else-if` chains, arithmetic,
+  comparison, logical and bitwise operators (`&`, `|`, `^`), compound assignments, nested loops,
+  early returns, recursion and mutual recursion, `bool`/`char`/`void` functions, char arithmetic,
+  clamped index/substr boundaries (fuzzed), chained methods, escapes including `\0`
+- `scarlett_unsupported_tests` – negative boundary tests (constructs outside the subset fail
+  cleanly instead of miscompiling): parse errors for arrays, pointers/references, floating point,
+  `++`/`--`, `const`, `switch`, local `struct`/`class`, ternary `?:`, casts, `sizeof`, comma
+  operator, lambdas, `goto`, global variables; lowering errors for shifts, string
+  `-`/`*`/`/`/`%`/logical/bitwise operators, unary operators on strings, unknown or misused methods
+  (`find`, `insert`, `erase`, `replace`, `pop_back`, `resize`, `compare`, `c_str`, wrong arity),
+  non-lvalue assignment targets, and `break`/`continue` outside loops; runtime errors for unknown
+  functions (including `std::`-qualified names) and division/modulo by zero
 
 ## M4 scope
 
-Supported C++ subset: int/bool/void, arithmetic, comparisons, local variables, if, while, do-while, for, break, continue, function calls, return, recursion.
-Protected functions work end-to-end through the ABI (arguments and result) and return the same result as the native version.
+Supported C++ subset: int/bool/void/char/string, arithmetic, bitwise (`&`, `|`, `^`) and
+comparisons (including lexicographic string ordering), compound assignments, local variables,
+if/else-if, while, do-while, for, break, continue, function calls, return, recursion (including
+mutual recursion). Protected functions work end-to-end through the ABI (arguments and result) and
+return the same result as the native version.
+
+Constructs outside this subset (arrays, pointers/references, floating point, `++`/`--`, `const`,
+`switch`, `struct`/`class`, ternary `?:`, casts, `sizeof`, comma operator, lambdas, globals, shifts,
+unsupported string operators/methods, non-lvalue assignment, `break`/`continue` outside loops) are
+rejected with an error at parse/lowering time, or fail cleanly at runtime for unknown functions and
+division by zero; see `scarlett_unsupported_tests`.
 
 ### Strings
 
-The `string` type (written as `string` or `std::string`) is a first-class type — it works for
-local variables, parameters and return values of protected functions. Supported operations:
+The `string` type (written as `string` or `std::string`) and the `char` type are first-class — they
+work for local variables, parameters and return values of protected functions. Supported operations:
 
-- string literals, e.g. `"abc"` (with escapes `\n \t \r \0 \\ \"`),
-- concatenation with `+`,
-- equality `==` and inequality `!=` (result `bool`/`int`),
-- length via the built-in `len(s)` (returns `int`; also available as `length(s)`/`size(s)`).
+- string literals `"abc"` (escapes `\n \t \r \0 \\ \"`) and char literals `'a'` (same escapes),
+- concatenation with `+`; mixing `int`/`bool`/`char` with a string converts the value to text
+  (`int`/`bool` decimal, `char` a single character), e.g. `"n=" + 5` -> `"n=5"`,
+- equality `==` / inequality `!=` (result `bool`/`int`) and lexicographic ordering `<`, `>`, `<=`, `>=`,
+- length via `len(s)` / `length(s)` / `size(s)` or methods `s.length()` / `s.size()`,
+- indexing/characters: `s[i]` reads a `char`, `s[i] = c` mutates a position (value semantics —
+  copies are independent), with `char` arithmetic/comparisons (`r[i] - 32`, `c >= 'a'`),
+- in-place mutation: `s += x`, `s.append(x)`, `s.push_back(c)`, `s.clear()`,
+- method-style calls: `s.length()`, `s.size()`, `s.empty()`, `s.at(i)`, `s.substr(pos[, len])`,
+  `s.front()`, `s.back()` (the same names also work as free functions, e.g. `substr(s, 1, 3)`),
+- char values participate in the ABI as plain integers (in `ints[]` when a signature also uses strings).
 
-Example (`examples/strings.cpp`):
+Indexing and mutation clamp out-of-range positions (read yields `0`, write is a no-op); substring
+positions are clamped and an omitted length runs to the end of the string. The implicit
+`int`/`char`/`bool`→string conversions in `+` and comparison are Scarlett subset extensions.
+
+Example (`examples/strings.cpp` and `tests/test_string_ext.cpp`):
 
 ```cpp
 [[vm_protect]] std::string join(std::string a, std::string b) {
-    return a + "/" + b;              // concatenation + literal
+    return a + "/" + b;                          // concatenation + literal
 }
 [[vm_protect]] int same(std::string a, std::string b) {
-    if (a == b) return 1;            // string comparison
+    if (a == b) return 1;                        // equality
     return 0;
 }
-[[vm_protect]] std::string repeat(std::string s, int n) {
-    std::string r = "";
-    for (int i = 0; i < n; i = i + 1) r = r + s;
+[[vm_protect]] std::string upper(std::string s) {
+    std::string r = s;
+    for (int i = 0; i < r.length(); i = i + 1) {
+        if (r[i] >= 'a' && r[i] <= 'z') r[i] = r[i] - 32;  // indexing + char arithmetic + mutation
+    }
     return r;
+}
+[[vm_protect]] std::string label(int n, std::string s) {
+    s += n;                                      // += with int->string conversion
+    return s.substr(0, 3).append("!");           // substr + method-style mutation
 }
 ```
 
-Inside the VM strings live on a dedicated heap — a register holds a handle (index) and literals
-go into an encrypted per-function pool in the `.scarlett` block (bytecode format v2). Functions
-whose signature contains a string use the extended ABI (`scarlett_call_blob_str` / the `ints[]`+`strs[]`
-variant).
-
-Deliberately **not** supported in this version: indexing/characters (`s[i]`), string ordering
-(`<`, `>`, …), in-place mutation, method-style calls such as `s.length()` (the parser does not
-handle `.`), and mixing `int + string`. `len(s)` is a VM built-in — a source file using it compiles
-natively only after obfuscation (inside a protected function it is replaced by bytecode).
+`len(s)` and the method built-ins (`empty`, `at`, `substr`, `append`, `push_back`, `clear`, `front`,
+`back`) are VM built-ins — a source file using them compiles natively only after obfuscation (inside
+a protected function they are replaced by bytecode). Functions whose signature contains a string use
+the extended ABI (`scarlett_call_blob_str` / the `ints[]`+`strs[]` variant), as described above.
 
 ## Build pipelines
 

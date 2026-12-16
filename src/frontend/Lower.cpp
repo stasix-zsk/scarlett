@@ -30,6 +30,17 @@ struct Lowerer {
     Lowerer(IRModule& m, const std::map<std::string,std::string>& a, const std::map<std::string,ValueType>& fr)
         : mod(m), aliases(a), funcRet(fr) {}
 
+    // Zapamietuje pierwszy blad tlumaczenia (konstrukcja poza podzbiorem).
+    void fail(const std::string& msg) { if (mod.error.empty()) mod.error = msg; }
+
+    // Zwraca zastepcza wartosc po bledzie, by dalsze lowerowanie bylo bezpieczne.
+    LRes failInt(const std::string& msg) {
+        fail(msg);
+        int r = newReg();
+        IRInst i; i.op = IROp::LOADI; i.dst = r; i.imm = 0; fn.code.push_back(i);
+        return {r, ValueType::Int};
+    }
+
     // Interuje literal napisowy w puli funkcji, zwracajac jego indeks.
     int internStr(const std::string& s) {
         auto it = strlits.find(s);
@@ -38,6 +49,26 @@ struct Lowerer {
         fn.strpool.push_back(s);
         strlits[s] = idx;
         return idx;
+    }
+
+    // Wymusza reprezentacje napisowa: int/bool -> dziesietnie, char -> jednobajtowy napis.
+    LRes toStr(LRes v) {
+        if (v.type == ValueType::Str) return v;
+        int r = newReg();
+        IRInst i;
+        i.op = (v.type == ValueType::Char) ? IROp::CTOS : IROp::ITOS;
+        i.dst = r; i.a = v.reg;
+        fn.code.push_back(i);
+        return {r, ValueType::Str};
+    }
+
+    // Konkatenuje dwa wyrazenia jako napisy (z niejawna konwersja int/char/bool).
+    LRes concatStrings(LRes L, LRes R) {
+        LRes A = toStr(L), B = toStr(R);
+        int t = newReg();
+        IRInst i; i.op=IROp::SCAT; i.dst=t; i.a=A.reg; i.b=B.reg;
+        fn.code.push_back(i);
+        return {t, ValueType::Str};
     }
 
     LRes lowerExpr(const std::shared_ptr<Expr>& e) {
@@ -57,6 +88,11 @@ struct Lowerer {
             IRInst i; i.op=IROp::LOADS; i.dst=r; i.imm=internStr(e->strVal); fn.code.push_back(i);
             return {r, ValueType::Str};
         }
+        if (e->kind == Expr::CharLit) {
+            int r = newReg();
+            IRInst i; i.op=IROp::LOADI; i.dst=r; i.imm=e->intVal; fn.code.push_back(i);
+            return {r, ValueType::Char};
+        }
         if (e->kind == Expr::Var) {
             auto it = vars.find(e->name);
             if (it == vars.end()) {
@@ -68,8 +104,18 @@ struct Lowerer {
             auto vt = varTypes.find(e->name); if (vt != varTypes.end()) t = vt->second;
             return {it->second, t};
         }
+        if (e->kind == Expr::Index) {
+            LRes base = lowerExpr(e->left);
+            LRes idx = lowerExpr(e->right);
+            LRes h = toStr(base);
+            int r = newReg();
+            IRInst i; i.op=IROp::SIDX; i.dst=r; i.a=h.reg; i.b=idx.reg; fn.code.push_back(i);
+            return {r, ValueType::Char};
+        }
         if (e->kind == Expr::Unary) {
             LRes v = lowerExpr(e->operand);
+            if (v.type == ValueType::Str)
+                return failInt("nieobslugiwany operator jednoargumentowy na napisie: " + e->op);
             int r = newReg();
             IRInst i;
             if (e->op == "-") { i.op=IROp::NEG; }
@@ -79,6 +125,18 @@ struct Lowerer {
         }
         if (e->kind == Expr::Binary) {
             if (e->op == "=") {
+                if (e->left && e->left->kind == Expr::Index) {
+                    if (!(e->left->left && e->left->left->kind == Expr::Var))
+                        return failInt("nieobslugiwany cel przypisania");
+                    // zapis do indeksu: s[i] = c (nowy uchwyt => semantyka wartosci)
+                    LRes base = lowerExpr(e->left->left);
+                    LRes idx = lowerExpr(e->left->right);
+                    LRes rhs = lowerExpr(e->right);
+                    int outReg = base.reg;
+                    IRInst i; i.op=IROp::SIDXSET; i.dst=outReg; i.a=base.reg; i.b=idx.reg; i.c=rhs.reg;
+                    fn.code.push_back(i);
+                    return {outReg, ValueType::Char};
+                }
                 LRes rhs = lowerExpr(e->right);
                 if (e->left && e->left->kind == Expr::Var) {
                     auto it = vars.find(e->left->name);
@@ -90,20 +148,49 @@ struct Lowerer {
                     auto vt = varTypes.find(e->left->name); if (vt != varTypes.end()) t = vt->second;
                     return {vr, t};
                 }
-                return rhs;
+                return failInt("nieobslugiwany cel przypisania");
             }
             LRes L = lowerExpr(e->left);
             LRes R = lowerExpr(e->right);
+            std::string op = e->op;
+            bool hasStr = (L.type==ValueType::Str || R.type==ValueType::Str);
+            // '+' na napisach (z niejawna konwersja int/char) => konkatenacja
+            if (op == "+") {
+                if (hasStr) return concatStrings(L, R);
+                int t = newReg();
+                IRInst i; i.op=IROp::ADD; i.dst=t; i.a=L.reg; i.b=R.reg; fn.code.push_back(i);
+                return {t, ValueType::Int};
+            }
+            // rownosc/nierownosc z udzialem napisu (String/Char/Int konwertowane do napisu)
+            if (hasStr && (op=="==" || op=="!=")) {
+                LRes A=toStr(L), B=toStr(R);
+                int t=newReg();
+                IRInst i; i.op=(op=="==")?IROp::SEQ:IROp::SNE; i.dst=t; i.a=A.reg; i.b=B.reg; fn.code.push_back(i);
+                return {t, ValueType::Bool};
+            }
+            // porzadek leksykograficzny napisow: <, >, <=, >=
+            if (hasStr && (op=="<"||op==">"||op=="<="||op==">=")) {
+                LRes A=toStr(L), B=toStr(R);
+                int cmp=newReg();
+                IRInst c; c.op=IROp::SCMP; c.dst=cmp; c.a=A.reg; c.b=B.reg; fn.code.push_back(c);
+                int z=newReg();
+                IRInst zz; zz.op=IROp::LOADI; zz.dst=z; zz.imm=0; fn.code.push_back(zz);
+                int t=newReg();
+                IRInst j; j.dst=t; j.a=cmp; j.b=z;
+                if (op=="<") j.op=IROp::CMPLT;
+                else if (op==">") j.op=IROp::CMPGT;
+                else if (op=="<=") j.op=IROp::CMPLE;
+                else j.op=IROp::CMPGE;
+                fn.code.push_back(j);
+                return {t, ValueType::Bool};
+            }
+            if (hasStr)
+                return failInt("nieobslugiwany operator na napisach: " + op);
+            // operatory liczbowe/bitowe/logiczne (char promuje sie do int)
             int t = newReg();
             IRInst i; i.dst=t; i.a=L.reg; i.b=R.reg;
-            std::string op = e->op;
-            bool str = (L.type==ValueType::Str || R.type==ValueType::Str);
             ValueType rt = ValueType::Int;
-            // operatory napisowe: + (konkatenacja), == / != (porownanie)
-            if (str && op=="+") { i.op=IROp::SCAT; rt=ValueType::Str; }
-            else if (str && op=="==") { i.op=IROp::SEQ; rt=ValueType::Bool; }
-            else if (str && op=="!=") { i.op=IROp::SNE; rt=ValueType::Bool; }
-            else if (op=="+") i.op=IROp::ADD;
+            if (op=="+") i.op=IROp::ADD;
             else if (op=="-") i.op=IROp::SUB;
             else if (op=="*") i.op=IROp::MUL;
             else if (op=="/") i.op=IROp::DIV;
@@ -116,21 +203,117 @@ struct Lowerer {
             else if (op==">=") { i.op=IROp::CMPGE; rt=ValueType::Bool; }
             else if (op=="&&") { i.op=IROp::AND; rt=ValueType::Bool; }
             else if (op=="||") { i.op=IROp::OR; rt=ValueType::Bool; }
-            else if (op=="&") i.op=IROp::AND;
-            else if (op=="|") i.op=IROp::OR;
+            else if (op=="&") i.op=IROp::BAND;
+            else if (op=="|") i.op=IROp::BOR;
             else if (op=="^") i.op=IROp::XOR;
-            else i.op=IROp::ADD;
+            else return failInt("nieobslugiwany operator: " + op);
             fn.code.push_back(i);
             return {t, rt};
         }
         if (e->kind == Expr::Call) {
-            // wbudowane len(s)/length(s)/size(s): dlugosc napisu -> int
+            static const char* kBuiltinNames[] = {"len","length","size","empty","at","substr",
+                                                  "append","push_back","clear","front","back"};
+            bool isBuiltin = false;
+            for (const char* n : kBuiltinNames) if (e->name == n) { isBuiltin = true; break; }
+            if (e->method && !isBuiltin)
+                return failInt("nieobslugiwana metoda: " + e->name);
+            if (isBuiltin) {
+                int minArgs = 1, maxArgs = 1;
+                if (e->name=="at" || e->name=="append" || e->name=="push_back") { minArgs = 2; maxArgs = 2; }
+                else if (e->name=="substr") { minArgs = 2; maxArgs = 3; }
+                if ((int)e->args.size() < minArgs || (int)e->args.size() > maxArgs)
+                    return failInt(std::string(e->method ? "zla liczba argumentow metody: "
+                                                         : "zla liczba argumentow funkcji: ") + e->name);
+            }
+            // wbudowane napisowe (dzialaja jako funkcje oraz jako metody: s.length(), s.at(i), ...)
             if ((e->name=="len" || e->name=="length" || e->name=="size") && e->args.size()==1) {
                 LRes a = lowerExpr(e->args[0]);
+                LRes h = toStr(a);
                 int r = newReg();
-                IRInst i; i.op=IROp::SLEN; i.dst=r; i.a=a.reg; fn.code.push_back(i);
+                IRInst i; i.op=IROp::SLEN; i.dst=r; i.a=h.reg; fn.code.push_back(i);
                 return {r, ValueType::Int};
             }
+            if (e->name=="empty" && e->args.size()==1) {
+                LRes h = toStr(lowerExpr(e->args[0]));
+                int lr = newReg(); IRInst li; li.op=IROp::SLEN; li.dst=lr; li.a=h.reg; fn.code.push_back(li);
+                int zr = newReg(); IRInst zi; zi.op=IROp::LOADI; zi.dst=zr; zi.imm=0; fn.code.push_back(zi);
+                int t = newReg(); IRInst ci; ci.op=IROp::CMPEQ; ci.dst=t; ci.a=lr; ci.b=zr; fn.code.push_back(ci);
+                return {t, ValueType::Bool};
+            }
+            if (e->name=="at" && e->args.size()==2) {
+                LRes h = toStr(lowerExpr(e->args[0]));
+                LRes idx = lowerExpr(e->args[1]);
+                int r = newReg();
+                IRInst i; i.op=IROp::SIDX; i.dst=r; i.a=h.reg; i.b=idx.reg; fn.code.push_back(i);
+                return {r, ValueType::Char};
+            }
+            if (e->name=="substr" && (e->args.size()==2 || e->args.size()==3)) {
+                LRes h = toStr(lowerExpr(e->args[0]));
+                int posReg = lowerExpr(e->args[1]).reg;
+                int lenReg;
+                if (e->args.size()==3) lenReg = lowerExpr(e->args[2]).reg;
+                else { lenReg = newReg(); IRInst li; li.op=IROp::LOADI; li.dst=lenReg; li.imm=-1; fn.code.push_back(li); }
+                int r = newReg();
+                IRInst i; i.op=IROp::SSUB; i.dst=r; i.a=h.reg; i.b=posReg; i.c=lenReg; fn.code.push_back(i);
+                return {r, ValueType::Str};
+            }
+            if (e->name=="append" && e->args.size()==2) {
+                LRes recv = lowerExpr(e->args[0]);
+                LRes arg = lowerExpr(e->args[1]);
+                LRes cat = concatStrings(recv, arg);
+                // metoda mutuje odbiorce (z zachowaniem semantyki wartosci)
+                if (e->method && e->args[0] && e->args[0]->kind == Expr::Var) {
+                    IRInst m; m.op=IROp::MOV; m.dst=recv.reg; m.a=cat.reg; fn.code.push_back(m);
+                    return {recv.reg, ValueType::Str};
+                }
+                return cat;
+            }
+            if (e->name=="push_back" && e->args.size()==2) {
+                LRes recv = lowerExpr(e->args[0]);
+                LRes arg = lowerExpr(e->args[1]);
+                LRes h = toStr(recv);
+                LRes astr;
+                if (arg.type == ValueType::Str) {
+                    astr = arg;
+                } else {
+                    // push_back(65) i push_back('A') doklejaja znak o danym kodzie
+                    int cr = newReg(); IRInst ci; ci.op=IROp::CTOS; ci.dst=cr; ci.a=arg.reg; fn.code.push_back(ci);
+                    astr = {cr, ValueType::Str};
+                }
+                int catReg = newReg();
+                IRInst sc; sc.op=IROp::SCAT; sc.dst=catReg; sc.a=h.reg; sc.b=astr.reg; fn.code.push_back(sc);
+                if (e->method && e->args[0] && e->args[0]->kind == Expr::Var) {
+                    IRInst m; m.op=IROp::MOV; m.dst=recv.reg; m.a=catReg; fn.code.push_back(m);
+                    return {recv.reg, ValueType::Str};
+                }
+                return {catReg, ValueType::Str};
+            }
+            if (e->name=="clear" && e->args.size()==1) {
+                LRes recv = lowerExpr(e->args[0]);
+                int er = newReg();
+                IRInst li; li.op=IROp::LOADS; li.dst=er; li.imm=internStr(""); fn.code.push_back(li);
+                if (e->args[0] && e->args[0]->kind == Expr::Var) {
+                    IRInst m; m.op=IROp::MOV; m.dst=recv.reg; m.a=er; fn.code.push_back(m);
+                    return {recv.reg, ValueType::Void};
+                }
+                return {er, ValueType::Str};
+            }
+            if (e->name=="front" && e->args.size()==1) {
+                LRes h = toStr(lowerExpr(e->args[0]));
+                int zr = newReg(); IRInst zi; zi.op=IROp::LOADI; zi.dst=zr; zi.imm=0; fn.code.push_back(zi);
+                int r = newReg(); IRInst i; i.op=IROp::SIDX; i.dst=r; i.a=h.reg; i.b=zr; fn.code.push_back(i);
+                return {r, ValueType::Char};
+            }
+            if (e->name=="back" && e->args.size()==1) {
+                LRes h = toStr(lowerExpr(e->args[0]));
+                int lr = newReg(); IRInst li; li.op=IROp::SLEN; li.dst=lr; li.a=h.reg; fn.code.push_back(li);
+                int one = newReg(); IRInst oi; oi.op=IROp::LOADI; oi.dst=one; oi.imm=1; fn.code.push_back(oi);
+                int idx = newReg(); IRInst si; si.op=IROp::SUB; si.dst=idx; si.a=lr; si.b=one; fn.code.push_back(si);
+                int r = newReg();                 IRInst i; i.op=IROp::SIDX; i.dst=r; i.a=h.reg; i.b=idx; fn.code.push_back(i);
+                return {r, ValueType::Char};
+            }
+            if (e->method)
+                return failInt("nieobslugiwana metoda: " + e->name);
             std::vector<int> argRegs;
             // petla tlumaczy kolejne argumenty wywolania na rejestry
             for (auto& a : e->args) argRegs.push_back(lowerExpr(a).reg);
@@ -251,15 +434,13 @@ struct Lowerer {
             return;
         }
         if (s->kind == Stmt::Break) {
-            if (!loops.empty()) {
-                IRInst jmp; jmp.op=IROp::JMP; jmp.label=loops.back().end; fn.code.push_back(jmp);
-            }
+            if (loops.empty()) { fail("break poza petla"); return; }
+            IRInst jmp; jmp.op=IROp::JMP; jmp.label=loops.back().end; fn.code.push_back(jmp);
             return;
         }
         if (s->kind == Stmt::Continue) {
-            if (!loops.empty()) {
-                IRInst jmp; jmp.op=IROp::JMP; jmp.label=loops.back().cont; fn.code.push_back(jmp);
-            }
+            if (loops.empty()) { fail("continue poza petla"); return; }
+            IRInst jmp; jmp.op=IROp::JMP; jmp.label=loops.back().cont; fn.code.push_back(jmp);
             return;
         }
         if (s->kind == Stmt::Return) {

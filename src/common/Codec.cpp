@@ -78,10 +78,16 @@ EncodeResult encodeModule(const VMModule& mod, uint64_t seed) {
                 case VMOp::ADD: case VMOp::SUB: case VMOp::MUL: case VMOp::DIV: case VMOp::MOD:
                 case VMOp::CMPEQ: case VMOp::CMPNE: case VMOp::CMPLT: case VMOp::CMPLE: case VMOp::CMPGT: case VMOp::CMPGE:
                 case VMOp::AND: case VMOp::OR: case VMOp::XOR:
+                case VMOp::BAND: case VMOp::BOR:
                 case VMOp::SCAT: case VMOp::SEQ: case VMOp::SNE:
+                case VMOp::SIDX: case VMOp::SCMP:
                     fb.push_back((uint8_t)ins.dst); fb.push_back((uint8_t)ins.a); fb.push_back((uint8_t)ins.b); break;
                 case VMOp::NEG: case VMOp::NOT: case VMOp::SLEN:
+                case VMOp::CTOS: case VMOp::ITOS:
                     fb.push_back((uint8_t)ins.dst); fb.push_back((uint8_t)ins.a); break;
+                case VMOp::SSUB: case VMOp::SIDXSET:
+                    fb.push_back((uint8_t)ins.dst); fb.push_back((uint8_t)ins.a);
+                    fb.push_back((uint8_t)ins.b); fb.push_back((uint8_t)ins.c); break;
                 case VMOp::JMP:
                     putI32(fb, ins.target ^ (int32_t)res.constKey); break;
                 case VMOp::JMPIF:
@@ -260,10 +266,15 @@ VMModule decodeModule(const std::vector<uint8_t>& bytes, std::string& error, boo
                 case VMOp::ADD: case VMOp::SUB: case VMOp::MUL: case VMOp::DIV: case VMOp::MOD:
                 case VMOp::CMPEQ: case VMOp::CMPNE: case VMOp::CMPLT: case VMOp::CMPLE: case VMOp::CMPGT: case VMOp::CMPGE:
                 case VMOp::AND: case VMOp::OR: case VMOp::XOR:
+                case VMOp::BAND: case VMOp::BOR:
                 case VMOp::SCAT: case VMOp::SEQ: case VMOp::SNE:
+                case VMOp::SIDX: case VMOp::SCMP:
                     ins.dst = dec[j++]; ins.a = dec[j++]; ins.b = dec[j++]; break;
                 case VMOp::NEG: case VMOp::NOT: case VMOp::SLEN:
+                case VMOp::CTOS: case VMOp::ITOS:
                     ins.dst = dec[j++]; ins.a = dec[j++]; break;
+                case VMOp::SSUB: case VMOp::SIDXSET:
+                    ins.dst = dec[j++]; ins.a = dec[j++]; ins.b = dec[j++]; ins.c = dec[j++]; break;
                 case VMOp::JMP:
                     ins.target = (int32_t)getU32(dec, j) ^ (int32_t)constKey; break;
                 case VMOp::JMPIF:
