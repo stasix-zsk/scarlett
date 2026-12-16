@@ -7,10 +7,14 @@
 
 ## Local Checks
 ```powershell
-cmake --preset mingw
-cmake --build --preset mingw
-ctest --preset mingw
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake --build build --config Debug
+ctest --test-dir build -C Debug --output-on-failure
 ```
+
+These commands use the same configure/build/test flow as CI and work with the
+platform's default CMake generator. On Windows, use the `mingw` preset instead
+if you specifically want to build with MinGW and have it installed.
 
 ## Pull Requests
 - Fill out the PR template completely.
