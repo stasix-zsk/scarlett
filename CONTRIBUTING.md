@@ -27,3 +27,8 @@ Use clear, imperative messages (e.g. "Add ...", "Fix ...").
 
 ## Reporting Issues
 Use issue templates and include reproduction steps.
+
+## Code of Conduct
+
+Participation in this project is governed by our
+[Code of Conduct](CODE_OF_CONDUCT.md).
