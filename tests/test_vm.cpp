@@ -43,6 +43,24 @@ int main() {
     bool ok2=false; std::string e2;
     scarlett::decodeModule(tampered, e2, &ok2);
     assert(!ok2);
+
+    // Recomputed checksums do not make out-of-range VM registers safe.
+    scarlett::VMModule malformed;
+    scarlett::VMFunction badFn;
+    badFn.name = "malformed";
+    badFn.regCount = 1;
+    scarlett::VMInst badAdd;
+    badAdd.op = scarlett::VMOp::ADD;
+    badAdd.dst = 255;
+    badAdd.a = 0;
+    badAdd.b = 0;
+    badFn.code.push_back(badAdd);
+    malformed.functions.push_back(badFn);
+    auto badBlob = scarlett::encodeModule(malformed, 7).bytes;
+    int callOk = 1;
+    scarlett::scarlett_call_blob(badBlob.data(), badBlob.size(), "malformed", nullptr, 0, &callOk);
+    assert(callOk == 0);
+
     std::cout << "Testy przeszly\n";
     return 0;
 }

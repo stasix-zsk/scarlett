@@ -16,6 +16,96 @@ struct Frame {
     int dstReg = -1;
     bool hasDst = false;
 };
+
+bool validateFunction(const VMFunction& fn, std::string& error) {
+    auto validReg = [](int reg, int regCount) {
+        return reg >= 0 && reg < regCount;
+    };
+
+    if (fn.regCount < 0 || fn.paramCount < 0 || fn.paramCount > fn.regCount) {
+        error = "nieprawidlowa liczba rejestrow lub parametrow";
+        return false;
+    }
+
+    for (const VMInst& ins : fn.code) {
+        if (static_cast<unsigned>(ins.op) >= VM_OP_COUNT) {
+            error = "nieznany opcode";
+            return false;
+        }
+
+        bool valid = true;
+        switch (ins.op) {
+            case VMOp::NOP:
+            case VMOp::RETV:
+            case VMOp::HALT:
+                break;
+            case VMOp::LOADI:
+                valid = validReg(ins.dst, fn.regCount);
+                break;
+            case VMOp::LOADS:
+                valid = validReg(ins.dst, fn.regCount) &&
+                        ins.imm >= 0 && ins.imm < (long long)fn.strpool.size();
+                break;
+            case VMOp::MOV:
+            case VMOp::NEG:
+            case VMOp::NOT:
+            case VMOp::SLEN:
+            case VMOp::CTOS:
+            case VMOp::ITOS:
+                valid = validReg(ins.dst, fn.regCount) && validReg(ins.a, fn.regCount);
+                break;
+            case VMOp::ADD:
+            case VMOp::SUB:
+            case VMOp::MUL:
+            case VMOp::DIV:
+            case VMOp::MOD:
+            case VMOp::CMPEQ:
+            case VMOp::CMPNE:
+            case VMOp::CMPLT:
+            case VMOp::CMPLE:
+            case VMOp::CMPGT:
+            case VMOp::CMPGE:
+            case VMOp::AND:
+            case VMOp::OR:
+            case VMOp::XOR:
+            case VMOp::BAND:
+            case VMOp::BOR:
+            case VMOp::SCAT:
+            case VMOp::SEQ:
+            case VMOp::SNE:
+            case VMOp::SIDX:
+            case VMOp::SCMP:
+                valid = validReg(ins.dst, fn.regCount) &&
+                        validReg(ins.a, fn.regCount) && validReg(ins.b, fn.regCount);
+                break;
+            case VMOp::SSUB:
+            case VMOp::SIDXSET:
+                valid = validReg(ins.dst, fn.regCount) &&
+                        validReg(ins.a, fn.regCount) && validReg(ins.b, fn.regCount) &&
+                        validReg(ins.c, fn.regCount);
+                break;
+            case VMOp::JMP:
+                valid = ins.target >= 0 && (size_t)ins.target <= fn.code.size();
+                break;
+            case VMOp::JMPIF:
+                valid = validReg(ins.a, fn.regCount) &&
+                        ins.target >= 0 && (size_t)ins.target <= fn.code.size();
+                break;
+            case VMOp::CALL:
+                valid = (ins.dst < 0 || validReg(ins.dst, fn.regCount));
+                for (int reg : ins.args) valid = valid && validReg(reg, fn.regCount);
+                break;
+            case VMOp::RET:
+                valid = validReg(ins.a, fn.regCount);
+                break;
+        }
+        if (!valid) {
+            error = "nieprawidlowy operand instrukcji";
+            return false;
+        }
+    }
+    return true;
+}
 }
 
 namespace {
@@ -26,6 +116,10 @@ VM::Result executeModule(VMModule& mod, int funcIndex, const std::vector<long lo
     VM::Result res;
     if (funcIndex < 0 || funcIndex >= (int)mod.functions.size()) {
         res.ok = false; res.error = "zly indeks funkcji"; return res;
+    }
+    if (!validateFunction(mod.functions[funcIndex], res.error)) {
+        res.ok = false;
+        return res;
     }
     std::vector<Frame> stack;
     Frame root;
@@ -101,6 +195,10 @@ VM::Result executeModule(VMModule& mod, int funcIndex, const std::vector<long lo
                 if (callee < 0) callee = mod.indexOf(ins.func);
                 if (callee < 0 || callee >= (int)mod.functions.size()) {
                     res.ok=false; res.error="nieznana funkcja "+ins.func; return res;
+                }
+                if (!validateFunction(mod.functions[callee], res.error)) {
+                    res.ok = false;
+                    return res;
                 }
                 VMFunction& cf = mod.functions[callee];
                 if (cf.isNative) {
