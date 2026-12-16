@@ -117,7 +117,17 @@ VM::Result executeModule(VMModule& mod, int funcIndex, const std::vector<long lo
     if (funcIndex < 0 || funcIndex >= (int)mod.functions.size()) {
         res.ok = false; res.error = "zly indeks funkcji"; return res;
     }
-    if (!validateFunction(mod.functions[funcIndex], res.error)) {
+    // Walidujemy kazda funkcje najwyzej raz na wykonanie modulu (lazy + cache).
+    // Dzieki temu funkcja rekurencyjna nie jest re-walidowana przy kazdym CALL,
+    // a niewykonywane (nieosiagalne) funkcje nie blokuja poprawnego wejscia.
+    std::vector<char> validated(mod.functions.size(), 0);
+    auto ensureValidated = [&](int idx) -> bool {
+        if (validated[idx]) return true;
+        if (!validateFunction(mod.functions[idx], res.error)) return false;
+        validated[idx] = 1;
+        return true;
+    };
+    if (!ensureValidated(funcIndex)) {
         res.ok = false;
         return res;
     }
@@ -196,7 +206,7 @@ VM::Result executeModule(VMModule& mod, int funcIndex, const std::vector<long lo
                 if (callee < 0 || callee >= (int)mod.functions.size()) {
                     res.ok=false; res.error="nieznana funkcja "+ins.func; return res;
                 }
-                if (!validateFunction(mod.functions[callee], res.error)) {
+                if (!ensureValidated(callee)) {
                     res.ok = false;
                     return res;
                 }
