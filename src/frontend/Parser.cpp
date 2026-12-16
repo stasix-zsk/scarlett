@@ -10,6 +10,54 @@ namespace scarlett {
 static bool isIdentStart(char c){ return std::isalpha((unsigned char)c) || c=='_'; }
 static bool isIdentChar(char c){ return std::isalnum((unsigned char)c) || c=='_'; }
 
+// Dekoduje sekwencje ucieczki zaczynajaca sie od src[j] == '\\' (backslash).
+// Zwraca kod wynikowego bajtu i przesuwa j za koniec sekwencji. Wspolne dla
+// literalow napisowych ("...") i znakowych ('...'), by obie sciezki obslugiwaly
+// ten sam zestaw: proste (\n \t \r \a \b \f \v \0 \\ \" \' \?), szesnastkowe
+// (\xHH... - dowolna liczba cyfr hex, brany mlodszy bajt) oraz osemkowe
+// (\ooo - do trzech cyfr 0-7). Nieznana sekwencja zwraca sam znak po backslashu.
+static unsigned char decodeEscape(const std::string& src, size_t& j) {
+    ++j; // pomin backslash
+    if (j >= src.size()) return (unsigned char)'\\';
+    char e = src[j];
+    // osemkowe: \ooo (1-3 cyfry 0-7) - obejmuje tez \0 jako bajt zerowy
+    if (e >= '0' && e <= '7') {
+        int val = 0, n = 0;
+        while (j < src.size() && src[j] >= '0' && src[j] <= '7' && n < 3) {
+            val = val * 8 + (src[j] - '0'); ++j; ++n;
+        }
+        return (unsigned char)val;
+    }
+    // szesnastkowe: \xHH... (co najmniej jedna cyfra hex, inaczej zwykle 'x')
+    if (e == 'x') {
+        ++j;
+        if (j >= src.size() || !std::isxdigit((unsigned char)src[j])) return (unsigned char)'x';
+        int val = 0;
+        while (j < src.size() && std::isxdigit((unsigned char)src[j])) {
+            char h = src[j];
+            int d = (h>='0'&&h<='9') ? h-'0' : (std::tolower((unsigned char)h)-'a'+10);
+            val = val * 16 + d; ++j;
+        }
+        return (unsigned char)val;
+    }
+    // proste sekwencje jednoznakowe
+    ++j;
+    switch (e) {
+        case 'n': return (unsigned char)'\n';
+        case 't': return (unsigned char)'\t';
+        case 'r': return (unsigned char)'\r';
+        case 'a': return (unsigned char)'\a';
+        case 'b': return (unsigned char)'\b';
+        case 'f': return (unsigned char)'\f';
+        case 'v': return (unsigned char)'\v';
+        case '\\': return (unsigned char)'\\';
+        case '"': return (unsigned char)'"';
+        case '\'': return (unsigned char)'\'';
+        case '?': return (unsigned char)'?';
+        default: return (unsigned char)e;
+    }
+}
+
 Parser::Parser(const std::string& src): src_(src) { tokenize(); }
 
 void Parser::tokenize() {
@@ -43,39 +91,18 @@ void Parser::tokenize() {
             t.type=Token::Number; t.text=src_.substr(i,j-i); i=j;
         } else if (c=='"') {
             size_t j=i+1; std::string s;
-            // zbiera znaki napisu, obslugujac podstawowe sekwencje ucieczki (\n \t \" \\ \0 \r)
+            // zbiera znaki napisu, obslugujac sekwencje ucieczki (zob. decodeEscape)
             while (j<src_.size() && src_[j]!='"') {
                 if (src_[j]=='\\' && j+1<src_.size()) {
-                    char e=src_[j+1];
-                    switch (e) {
-                        case 'n': s+='\n'; break;
-                        case 't': s+='\t'; break;
-                        case 'r': s+='\r'; break;
-                        case '0': s+='\0'; break;
-                        case '\\': s+='\\'; break;
-                        case '"': s+='"'; break;
-                        default: s+=e; break;
-                    }
-                    j+=2;
+                    s += (char)decodeEscape(src_, j);
                 } else { s+=src_[j]; ++j; }
             }
             t.type=Token::Str; t.text=s; i=j+1;
         } else if (c=='\'') {
             size_t j=i+1; unsigned char code=0;
-            // pojedynczy znak w apostrofach, z podstawowymi sekwencjami ucieczki
+            // pojedynczy znak w apostrofach, z sekwencjami ucieczki (zob. decodeEscape)
             if (j<src_.size() && src_[j]=='\\' && j+1<src_.size()) {
-                char e=src_[j+1];
-                switch (e) {
-                    case 'n': code='\n'; break;
-                    case 't': code='\t'; break;
-                    case 'r': code='\r'; break;
-                    case '0': code='\0'; break;
-                    case '\\': code='\\'; break;
-                    case '\'': code='\''; break;
-                    case '"': code='"'; break;
-                    default: code=(unsigned char)e; break;
-                }
-                j+=2;
+                code = decodeEscape(src_, j);
             } else if (j<src_.size()) {
                 code=(unsigned char)src_[j]; ++j;
             }
