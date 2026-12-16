@@ -65,6 +65,10 @@ add_executable(scarlett_string_ext_tests tests/test_string_ext.cpp)
 target_link_libraries(scarlett_string_ext_tests PRIVATE scarlett_runtime)
 add_test(NAME scarlett_string_ext_tests COMMAND scarlett_string_ext_tests)
 
+add_executable(scarlett_string_escapes_tests tests/test_string_escapes.cpp)
+target_link_libraries(scarlett_string_escapes_tests PRIVATE scarlett_runtime)
+add_test(NAME scarlett_string_escapes_tests COMMAND scarlett_string_escapes_tests)
+
 add_executable(scarlett_control_tests tests/test_control.cpp)
 target_link_libraries(scarlett_control_tests PRIVATE scarlett_runtime)
 add_test(NAME scarlett_control_tests COMMAND scarlett_control_tests)
