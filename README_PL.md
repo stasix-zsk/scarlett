@@ -35,7 +35,7 @@ jako statyczna tablica bajtów.
 
 `<name>.protected.cpp`nie jest samowystarczalny — woła`scarlett::scarlett_call_blob`z`scarlett_runtime`biblioteka, więc musi być z nią połączona (tak jak w`CMakeLists.txt`Do`scarlett_runtime`/`scarlett`).
 
-Projekt zapewnia już warunkowe cele CMake dla przykładów w`examples/`:`demo_protected`(z`out/demo.protected.cpp`),`more_protected`(z`out/more.protected.cpp`),`strings_protected`(z`out/strings.protected.cpp`) I`arrays_protected`(z`out/arrays.protected.cpp`). Pojawiają się w kompilacji dopiero po
+Projekt zapewnia już warunkowe cele CMake dla przykładów w`examples/`:`demo_protected`(z`out/demo.protected.cpp`),`more_protected`(z`out/more.protected.cpp`) I`strings_protected`(z`out/strings.protected.cpp`). Pojawiają się w kompilacji dopiero po
 odpowiedni`.protected.cpp`plik został wygenerowany i projekt został ponownie skonfigurowany:
 
 ```powershell
@@ -72,15 +72,13 @@ Uruchom cały pakiet za pomocą`ctest --test-dir build -C Release --output-on-fa
 -   `scarlett_string_tests`– podstawowe operacje na stringach i ABI na stringach
 -   `scarlett_string_ext_tests`– rozszerzony podzbiór stringów/znaków: indeksowanie, porządkowanie leksykograficzne,
     mutacja miejscowa, metody (`length`/`size`/`empty`/`at`/`substr`/`append`/`push_back`/`clear`/`front`/`back`),`int`/`char`poufność,`+=`, semantyka wartości, trampoliny ABI, integralność sabotażu
--   `scarlett_array_tests`– tablice`int[]`: zgodność różnicowa z natywnym C++ (wypełnienie/suma,
-    sortowanie bąbelkowe, odwracanie w miejscu, iloczyn skalarny dwóch tablic), inicjalizacja klamrowa`int a[]={...}`, jawny rozmiar`int a[N]`i dynamiczny`int a[n]`,`len(a)`/`a.size()`, zachowanie poza zakresem (odczyt/zapis), fuzz 1000 iteracji oraz integralność sumy kontrolnej
 -   `scarlett_control_tests`–`do-while`,`break`I`continue`przepływ kontrolny
 -   `scarlett_subset_ext_tests`– szerszy obsługiwany podzbiór:`if`/`else-if`łańcuchy, arytmetyka,
     operatory porównania, logiczne i bitowe (`&`,`|`,`^`), przypisania złożone, zagnieżdżone pętle,
     wczesne powroty, rekurencja i rekurencja wzajemna,`bool`/`char`/`void`funkcje, arytmetyka znaków,
     zaciśnięte granice indeksu/substr (rozmyte), metody łańcuchowe, w tym ucieczki`\0`
 -   `scarlett_unsupported_tests`– testy na ujemnej granicy (konstrukcje spoza podzbioru kończą się niepowodzeniem
-    czysto zamiast błędnej kompilacji): analizuj błędy wskaźników/odniesień, zmiennoprzecinkowych,`++`/`--`,`const`,`switch`, lokalny`struct`/`class`, trójskładnikowy`?:`, odlewy,`sizeof`, przecinek
+    czysto zamiast błędnej kompilacji): analizuj błędy tablic, wskaźników/odniesień, zmiennoprzecinkowych,`++`/`--`,`const`,`switch`, lokalny`struct`/`class`, trójskładnikowy`?:`, odlewy,`sizeof`, przecinek
     operator, lambdy,`goto`, zmienne globalne; obniżanie błędów dla przesunięć, string`-`/`*`/`/`/`%`operatory /logiczne/bitowe, operatory jednoargumentowe na ciągach znaków, nieznane lub niewłaściwie użyte metody
     (`find`,`insert`,`erase`,`replace`,`pop_back`,`resize`,`compare`,`c_str`, zła arność),
     cele przypisania inne niż lwartości, oraz`break`/`continue`pętle zewnętrzne; błędy wykonania dla nieznanych
@@ -88,13 +86,13 @@ Uruchom cały pakiet za pomocą`ctest --test-dir build -C Release --output-on-fa
 
 ## Luneta M4
 
-Obsługiwany podzbiór C++: int/bool/void/char/string oraz lokalne tablice`int[]`, arytmetyczny, bitowy (`&`,`|`,`^`) i
+Obsługiwany podzbiór C++: int/bool/void/char/string, arytmetyczny, bitowy (`&`,`|`,`^`) i
 porównania (w tym porządkowanie ciągów leksykograficznych), przypisania złożone, zmienne lokalne,
 if/else-if, podczas, do-while, for, przerwa, kontynuacja, wywołania funkcji, powrót, rekurencja (w tym
 wzajemna rekurencja). Funkcje chronione działają kompleksowo poprzez ABI (argumenty i wynik) oraz
 zwróć ten sam wynik, co wersja natywna.
 
-Konstrukcje spoza tego podzbioru (wskaźniki/referencje, zmiennoprzecinkowe,`++`/`--`,`const`,`switch`,`struct`/`class`, trójskładnikowy`?:`, odlewy,`sizeof`, operator przecinka, lambdy, wartości globalne, przesunięcia,
+Konstrukcje spoza tego podzbioru (tablice, wskaźniki/referencje, zmiennoprzecinkowe,`++`/`--`,`const`,`switch`,`struct`/`class`, trójskładnikowy`?:`, odlewy,`sizeof`, operator przecinka, lambdy, wartości globalne, przesunięcia,
 nieobsługiwane operatory/metody łańcuchowe, przypisanie inne niż l-wartość,`break`/`continue`pętle zewnętrzne).
 odrzucony z powodu błędu w czasie analizy/obniżania lub całkowicie niepowodzeniem w czasie wykonywania dla nieznanych funkcji i
 dzielenie przez zero; Widzieć`scarlett_unsupported_tests`.
@@ -144,47 +142,6 @@ Przykład (`examples/strings.cpp`I`tests/test_string_ext.cpp`):
 `len(s)`oraz metody wbudowane (`empty`,`at`,`substr`,`append`,`push_back`,`clear`,`front`,`back`) są wbudowane w maszyny wirtualne — plik źródłowy korzystający z nich kompiluje się natywnie dopiero po zaciemnieniu (wewnątrz
 funkcją chronioną, są one zastępowane kodem bajtowym). Funkcje, których podpis zawiera ciąg znaków
 rozszerzony ABI (`scarlett_call_blob_str`/`ints[]`+`strs[]`wariant), jak opisano powyżej.
-
-### Tablice
-
-Wewnątrz funkcji chronionych obsługiwane są lokalne tablice`int[]`. Obsługiwane operacje:
-
--   deklaracja z jawnym rozmiarem`int a[N];`(elementy początkowo wyzerowane), gdzie`N`może być
-    stałą lub dowolnym wyrażeniem`int`w czasie wykonania (`int a[n];`– rozszerzenie Scarlett ponad standardowy C++),
--   inicjalizacja klamrowa`int a[] = {1, 2, 3};`(rozmiar wywnioskowany) oraz`int a[5] = {1, 2};`(pozostałe elementy wyzerowane),
--   odczyt elementu`a[i]`oraz zapis w miejscu`a[i] = v`,
--   długość przez`len(a)`/`size(a)`lub metodę`a.size()`.
-
-Tablice mają semantykę referencji: zapis`a[i] = v`mutuje tablicę w miejscu (nie ma kopiowania
-tablicy). Dostęp poza zakresem jest bezpieczny — odczyt zwraca`0`, a zapis jest pomijany, więc
-chroniony kod nigdy nie czyta ani nie psuje pamięci poza granicami. Tablice są wyłącznie lokalne w
-funkcji; nie są (jeszcze) przekazywane przez ABI jako parametry ani wartości zwracane. W runtime VM
-stoją za nimi odrębna sterta tablic (niezależna od sterty napisów) oraz opkody
-`ANEW`/`AGET`/`ASET`/`ALEN`(format bajtkodu`v3`).
-
-Przykład (`examples/arrays.cpp`I`tests/test_array.cpp`):
-
-```cpp
-[[vm_protect]] int suma(int n) {
-    int a[64];
-    for (int i = 0; i < n; i = i + 1) a[i] = i * i;   // zapis
-    int s = 0;
-    for (int i = 0; i < n; i = i + 1) s = s + a[i];   // odczyt
-    return s;
-}
-
-[[vm_protect]] int iloczyn_skalarny(int n) {
-    int a[] = {1, 2, 3, 4, 5, 6, 7, 8};               // inicjalizacja klamrowa
-    int b[] = {8, 7, 6, 5, 4, 3, 2, 1};
-    int s = 0;
-    for (int i = 0; i < n; i = i + 1) s = s + a[i] * b[i];
-    return s;
-}
-```
-
-Ponieważ przykład używa tablic C o stałym rozmiarze i zwykłego indeksowania, kompiluje się i daje
-identyczny wynik zarówno natywnie, jak i po obfuskacji. (`len(a)`/`a.size()`działają w podzbiorze VM,
-ale nie na natywnej tablicy C, dlatego przykład przekazuje długości jawnie.)
 
 ## Buduj rurociągi
 
