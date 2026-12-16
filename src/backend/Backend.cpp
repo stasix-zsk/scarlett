@@ -45,6 +45,10 @@ static VMOp mapOp(IROp op) {
         case IROp::CTOS: return VMOp::CTOS;
         case IROp::ITOS: return VMOp::ITOS;
         case IROp::SCMP: return VMOp::SCMP;
+        case IROp::ANEW: return VMOp::ANEW;
+        case IROp::AGET: return VMOp::AGET;
+        case IROp::ASET: return VMOp::ASET;
+        case IROp::ALEN: return VMOp::ALEN;
         default: return VMOp::NOP;
     }
 }

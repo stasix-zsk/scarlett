@@ -268,6 +268,27 @@ std::shared_ptr<Stmt> Parser::parseStmt(){
         ValueType t=parseType();
         auto s=std::make_shared<Stmt>(); s->kind=Stmt::VarDecl; s->type=t;
         if (peek().type==Token::Ident) s->name=next().text;
+        if (peek().text=="[") {
+            // deklaracja tablicy: int a[N]; / int a[] = {...}; / int a[N] = {...};
+            // rozmiar moze byc pominiety przy inicjalizacji klamrowej (wnioskowany z liczby elementow)
+            next();
+            s->isArray = true;
+            if (peek().text!="]") s->arrSize = parseExpr();
+            expect("]");
+            if (match("=")) {
+                expect("{");
+                // petla zbiera elementy inicjalizatora klamrowego rozdzielone przecinkami
+                if (peek().text!="}") {
+                    while (true) {
+                        s->elems.push_back(parseExpr());
+                        if (!match(",")) break;
+                    }
+                }
+                expect("}");
+            }
+            expect(";");
+            return s;
+        }
         if (match("=")) s->init=parseExpr();
         expect(";");
         return s;

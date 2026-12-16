@@ -107,6 +107,12 @@ struct Lowerer {
         if (e->kind == Expr::Index) {
             LRes base = lowerExpr(e->left);
             LRes idx = lowerExpr(e->right);
+            if (base.type == ValueType::Arr) {
+                // indeksowanie tablicy: odczyt elementu int (poza zakresem => 0)
+                int r = newReg();
+                IRInst i; i.op=IROp::AGET; i.dst=r; i.a=base.reg; i.b=idx.reg; fn.code.push_back(i);
+                return {r, ValueType::Int};
+            }
             LRes h = toStr(base);
             int r = newReg();
             IRInst i; i.op=IROp::SIDX; i.dst=r; i.a=h.reg; i.b=idx.reg; fn.code.push_back(i);
@@ -114,8 +120,8 @@ struct Lowerer {
         }
         if (e->kind == Expr::Unary) {
             LRes v = lowerExpr(e->operand);
-            if (v.type == ValueType::Str)
-                return failInt("nieobslugiwany operator jednoargumentowy na napisie: " + e->op);
+            if (v.type == ValueType::Str || v.type == ValueType::Arr)
+                return failInt("nieobslugiwany operator jednoargumentowy na " + std::string(v.type==ValueType::Arr?"tablicy":"napisie") + ": " + e->op);
             int r = newReg();
             IRInst i;
             if (e->op == "-") { i.op=IROp::NEG; }
@@ -132,6 +138,12 @@ struct Lowerer {
                     LRes base = lowerExpr(e->left->left);
                     LRes idx = lowerExpr(e->left->right);
                     LRes rhs = lowerExpr(e->right);
+                    if (base.type == ValueType::Arr) {
+                        // zapis do elementu tablicy: mutacja w miejscu (semantyka referencji)
+                        IRInst i; i.op=IROp::ASET; i.dst=base.reg; i.a=base.reg; i.b=idx.reg; i.c=rhs.reg;
+                        fn.code.push_back(i);
+                        return {rhs.reg, ValueType::Int};
+                    }
                     int outReg = base.reg;
                     IRInst i; i.op=IROp::SIDXSET; i.dst=outReg; i.a=base.reg; i.b=idx.reg; i.c=rhs.reg;
                     fn.code.push_back(i);
@@ -153,6 +165,8 @@ struct Lowerer {
             LRes L = lowerExpr(e->left);
             LRes R = lowerExpr(e->right);
             std::string op = e->op;
+            if (L.type==ValueType::Arr || R.type==ValueType::Arr)
+                return failInt("nieobslugiwana operacja na tablicy: " + op);
             bool hasStr = (L.type==ValueType::Str || R.type==ValueType::Str);
             // '+' na napisach (z niejawna konwersja int/char) => konkatenacja
             if (op == "+") {
@@ -228,6 +242,12 @@ struct Lowerer {
             // wbudowane napisowe (dzialaja jako funkcje oraz jako metody: s.length(), s.at(i), ...)
             if ((e->name=="len" || e->name=="length" || e->name=="size") && e->args.size()==1) {
                 LRes a = lowerExpr(e->args[0]);
+                if (a.type == ValueType::Arr) {
+                    // dlugosc tablicy int (len(a) / a.size())
+                    int r = newReg();
+                    IRInst i; i.op=IROp::ALEN; i.dst=r; i.a=a.reg; fn.code.push_back(i);
+                    return {r, ValueType::Int};
+                }
                 LRes h = toStr(a);
                 int r = newReg();
                 IRInst i; i.op=IROp::SLEN; i.dst=r; i.a=h.reg; fn.code.push_back(i);
@@ -336,6 +356,28 @@ struct Lowerer {
         if (s->kind == Stmt::Block) {
             // petla tlumaczy kolejne instrukcje bloku
             for (auto& st : s->stmts) lowerStmt(st);
+            return;
+        }
+        if (s->kind == Stmt::VarDecl && s->isArray) {
+            // tablica lokalna int: alokacja na stercie tablic, rejestr trzyma uchwyt
+            int arrReg = newReg();
+            vars[s->name]=arrReg;
+            varTypes[s->name]=ValueType::Arr;
+            int sizeReg;
+            if (s->arrSize) {
+                sizeReg = lowerExpr(s->arrSize).reg;        // jawny rozmiar: int a[N]
+            } else {
+                sizeReg = newReg();                         // rozmiar wywnioskowany z inicjalizatora
+                IRInst li; li.op=IROp::LOADI; li.dst=sizeReg; li.imm=(long long)s->elems.size(); fn.code.push_back(li);
+            }
+            IRInst an; an.op=IROp::ANEW; an.dst=arrReg; an.a=sizeReg; fn.code.push_back(an);
+            // inicjalizacja klamrowa {e0, e1, ...}: zapis kolejnych elementow
+            for (size_t k=0;k<s->elems.size();++k) {
+                int idxReg = newReg();
+                IRInst li; li.op=IROp::LOADI; li.dst=idxReg; li.imm=(long long)k; fn.code.push_back(li);
+                LRes val = lowerExpr(s->elems[k]);
+                IRInst as; as.op=IROp::ASET; as.dst=arrReg; as.a=arrReg; as.b=idxReg; as.c=val.reg; fn.code.push_back(as);
+            }
             return;
         }
         if (s->kind == Stmt::VarDecl) {

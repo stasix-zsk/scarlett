@@ -30,6 +30,9 @@ struct Stmt {
     std::shared_ptr<Stmt> thenStmt, elseStmt, body;
     std::shared_ptr<Stmt> forInit;         // instrukcja inicjujaca petli for (deklaracja lub przypisanie), moze byc pusta
     std::vector<std::shared_ptr<Stmt>> stmts;
+    bool isArray = false;                  // VarDecl tablicy: int a[N] / int a[] = {...}
+    std::shared_ptr<Expr> arrSize;         // rozmiar tablicy (opcjonalny przy inicjalizacji klamrowej)
+    std::vector<std::shared_ptr<Expr>> elems; // elementy inicjalizacji klamrowej {e0, e1, ...}
 };
 
 struct Param { ValueType type; std::string name; };

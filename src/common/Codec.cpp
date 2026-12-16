@@ -81,11 +81,14 @@ EncodeResult encodeModule(const VMModule& mod, uint64_t seed) {
                 case VMOp::BAND: case VMOp::BOR:
                 case VMOp::SCAT: case VMOp::SEQ: case VMOp::SNE:
                 case VMOp::SIDX: case VMOp::SCMP:
+                case VMOp::AGET:
                     fb.push_back((uint8_t)ins.dst); fb.push_back((uint8_t)ins.a); fb.push_back((uint8_t)ins.b); break;
                 case VMOp::NEG: case VMOp::NOT: case VMOp::SLEN:
                 case VMOp::CTOS: case VMOp::ITOS:
+                case VMOp::ANEW: case VMOp::ALEN:
                     fb.push_back((uint8_t)ins.dst); fb.push_back((uint8_t)ins.a); break;
                 case VMOp::SSUB: case VMOp::SIDXSET:
+                case VMOp::ASET:
                     fb.push_back((uint8_t)ins.dst); fb.push_back((uint8_t)ins.a);
                     fb.push_back((uint8_t)ins.b); fb.push_back((uint8_t)ins.c); break;
                 case VMOp::JMP:
@@ -121,7 +124,7 @@ EncodeResult encodeModule(const VMModule& mod, uint64_t seed) {
 
     // Naglowek pliku: magic "SCVM", wersja, seed, klucze, mapa opkodow.
     out.push_back('S'); out.push_back('C'); out.push_back('V'); out.push_back('M');
-    putU32(out, 2);
+    putU32(out, 3);  // v3: dodano opkody tablic int (ANEW/AGET/ASET/ALEN)
     putU64(out, seed);
     putU32(out, res.constKey);
     putU32(out, res.blockKey);
@@ -179,7 +182,7 @@ VMModule decodeModule(const std::vector<uint8_t>& bytes, std::string& error, boo
     }
     i = 4;
     uint32_t version = getU32(bytes, i);
-    if (version != 2) {         error = "zla wersja"; return mod; }
+    if (version != 3) { error = "zla wersja"; return mod; }
     uint64_t seed = getU64(bytes, i);
     uint32_t constKey = getU32(bytes, i);
     uint32_t blockKey = getU32(bytes, i);
@@ -269,11 +272,14 @@ VMModule decodeModule(const std::vector<uint8_t>& bytes, std::string& error, boo
                 case VMOp::BAND: case VMOp::BOR:
                 case VMOp::SCAT: case VMOp::SEQ: case VMOp::SNE:
                 case VMOp::SIDX: case VMOp::SCMP:
+                case VMOp::AGET:
                     ins.dst = dec[j++]; ins.a = dec[j++]; ins.b = dec[j++]; break;
                 case VMOp::NEG: case VMOp::NOT: case VMOp::SLEN:
                 case VMOp::CTOS: case VMOp::ITOS:
+                case VMOp::ANEW: case VMOp::ALEN:
                     ins.dst = dec[j++]; ins.a = dec[j++]; break;
                 case VMOp::SSUB: case VMOp::SIDXSET:
+                case VMOp::ASET:
                     ins.dst = dec[j++]; ins.a = dec[j++]; ins.b = dec[j++]; ins.c = dec[j++]; break;
                 case VMOp::JMP:
                     ins.target = (int32_t)getU32(dec, j) ^ (int32_t)constKey; break;
