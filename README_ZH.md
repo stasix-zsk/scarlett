@@ -72,6 +72,8 @@ cl /std:c++17 /EHsc examples\demo.cpp /Fe:demo_original.exe
 -   `scarlett_string_tests`– 基本字符串操作和字符串 ABI
 -   `scarlett_string_ext_tests`– 扩展字符串/字符子集：索引、字典顺序、
     原地突变，方法（`length`/`size`/`empty`/`at`/`substr`/`append`/`push_back`/`clear`/`front`/`back`),`int`/`char`mixing,`+=`、值语义、ABI 蹦床、篡改完整性
+-   `scarlett_string_escapes_tests`– 字符串/字符文字中的转义序列（简单、十六进制`\xHH`,
+    八进制`\ooo`)、嵌入的 NUL 字节和安全超出范围的索引/`substr`夹紧
 -   `scarlett_control_tests`–`do-while`,`break`和`continue`控制流程
 -   `scarlett_subset_ext_tests`– 更广泛支持的子集：`if`/`else-if`链、算术、
     比较、逻辑和位运算符 (`&`,`|`,`^`)、复合赋值、嵌套循环、
@@ -102,7 +104,9 @@ if/else-if、while、do-while、for、break、continue、函数调用、return�
 这`string`类型（写为`string`或者`std::string`）和`char`类型是一流的——他们
 适用于受保护函数的局部变量、参数和返回值。支持的操作：
 
--   字符串文字`"abc"`（逃脱`\n \t \r \0 \\ \"`) 和 char 文字`'a'`（同样的转义），
+-   字符串文字`"abc"`和 char 文字`'a'`与逃脱`\n \t \r \a \b \f \v \\ \" \' \?`,
+    十六进制`\xHH...`和八进制`\ooo`(`\0`是 NUL 字节）；保留嵌入的 NUL 字节
+    （长度算在内），
 -   连接与`+`; mixing`int`/`bool`/`char`使用字符串将值转换为文本
     （`int`/`bool`小数，`char`单个字符），例如`"n=" + 5`->`"n=5"`,
 -   平等`==`/ 不平等`!=`（结果`bool`/`int`) 和字典顺序`<`,`>`,`<=`,`>=`,
