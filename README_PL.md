@@ -35,8 +35,8 @@ jako statyczna tablica bajtów.
 
 `<name>.protected.cpp`nie jest samowystarczalny — woła`scarlett::scarlett_call_blob`z`scarlett_runtime`biblioteka, więc musi być z nią połączona (tak jak w`CMakeLists.txt`Do`scarlett_runtime`/`scarlett`).
 
-Projekt zapewnia już warunkowe cele CMake dla przykładów w`examples/`:`demo_protected`(z`out/demo.protected.cpp`) I`more_protected`(z`out/more.protected.cpp`). Pojawiają się w
-budować dopiero po odpowiednim`.protected.cpp`plik został wygenerowany i projekt został ponownie skonfigurowany:
+Projekt zapewnia już warunkowe cele CMake dla przykładów w`examples/`:`demo_protected`(z`out/demo.protected.cpp`),`more_protected`(z`out/more.protected.cpp`) I`strings_protected`(z`out/strings.protected.cpp`). Pojawiają się w kompilacji dopiero po
+odpowiedni`.protected.cpp`plik został wygenerowany i projekt został ponownie skonfigurowany:
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022"
@@ -63,51 +63,85 @@ dla`demo`I`more`, nie są generowane automatycznie dla dowolnych nazw plików.
 
 ## Testy
 
--   `scarlett_tests`– VM, rekurencja, integralność
--   `scarlett_diff_tests`– zgodność z wersją natywną
--   `scarlett_fuzz_tests`– 1000 iteracji
--   `scarlett_for_tests`–`for`opuszczanie i wykonanie pętli
+Uruchom cały pakiet za pomocą`ctest --test-dir build -C Release --output-on-failure`(lub przeciw`build-debug`, gdzie aktywne są również asercje wewnętrzne). Testuj pliki binarne:
+
+-   `scarlett_tests`– Podstawy maszyn wirtualnych, rekurencja, kontrola sabotażu/integralności
+-   `scarlett_diff_tests`– zgodność różnicowa z natywnym C++ dla pętli i arytmetyki
+-   `scarlett_fuzz_tests`– 1000 losowych iteracji różnicowych
+-   `scarlett_for_tests`–`for`opuszczanie i wykonywanie pętli (puste klauzule,`break`/`continue`, fuks)
+-   `scarlett_string_tests`– podstawowe operacje na stringach i ABI na stringach
+-   `scarlett_string_ext_tests`– rozszerzony podzbiór stringów/znaków: indeksowanie, porządkowanie leksykograficzne,
+    mutacja miejscowa, metody (`length`/`size`/`empty`/`at`/`substr`/`append`/`push_back`/`clear`/`front`/`back`),`int`/`char`poufność,`+=`, semantyka wartości, trampoliny ABI, integralność sabotażu
+-   `scarlett_control_tests`–`do-while`,`break`I`continue`przepływ kontrolny
+-   `scarlett_subset_ext_tests`– szerszy obsługiwany podzbiór:`if`/`else-if`łańcuchy, arytmetyka,
+    operatory porównania, logiczne i bitowe (`&`,`|`,`^`), przypisania złożone, zagnieżdżone pętle,
+    wczesne powroty, rekurencja i rekurencja wzajemna,`bool`/`char`/`void`funkcje, arytmetyka znaków,
+    zaciśnięte granice indeksu/substr (rozmyte), metody łańcuchowe, w tym ucieczki`\0`
+-   `scarlett_unsupported_tests`– testy na ujemnej granicy (konstrukcje spoza podzbioru kończą się niepowodzeniem
+    czysto zamiast błędnej kompilacji): analizuj błędy tablic, wskaźników/odniesień, zmiennoprzecinkowych,`++`/`--`,`const`,`switch`, lokalny`struct`/`class`, trójskładnikowy`?:`, odlewy,`sizeof`, przecinek
+    operator, lambdy,`goto`, zmienne globalne; obniżanie błędów dla przesunięć, string`-`/`*`/`/`/`%`operatory /logiczne/bitowe, operatory jednoargumentowe na ciągach znaków, nieznane lub niewłaściwie użyte metody
+    (`find`,`insert`,`erase`,`replace`,`pop_back`,`resize`,`compare`,`c_str`, zła arność),
+    cele przypisania inne niż lwartości, oraz`break`/`continue`pętle zewnętrzne; błędy wykonania dla nieznanych
+    funkcje (m.in`std::`-nazwy kwalifikowane) i dzielenie/modulo przez zero
 
 ## Luneta M4
 
-Obsługiwany podzbiór C++: int/bool/void, arytmetyka, porównania, zmienne lokalne, if, while, for, wywołania funkcji, powrót, rekurencja.
-Funkcje chronione działają kompleksowo poprzez ABI (argumenty i wynik) i zwracają ten sam wynik, co wersja natywna.
+Obsługiwany podzbiór C++: int/bool/void/char/string, arytmetyczny, bitowy (`&`,`|`,`^`) i
+porównania (w tym porządkowanie ciągów leksykograficznych), przypisania złożone, zmienne lokalne,
+if/else-if, podczas, do-while, for, przerwa, kontynuacja, wywołania funkcji, powrót, rekurencja (w tym
+wzajemna rekurencja). Funkcje chronione działają kompleksowo poprzez ABI (argumenty i wynik) oraz
+zwróć ten sam wynik, co wersja natywna.
+
+Konstrukcje spoza tego podzbioru (tablice, wskaźniki/referencje, zmiennoprzecinkowe,`++`/`--`,`const`,`switch`,`struct`/`class`, trójskładnikowy`?:`, odlewy,`sizeof`, operator przecinka, lambdy, wartości globalne, przesunięcia,
+nieobsługiwane operatory/metody łańcuchowe, przypisanie inne niż l-wartość,`break`/`continue`pętle zewnętrzne).
+odrzucony z powodu błędu w czasie analizy/obniżania lub całkowicie niepowodzeniem w czasie wykonywania dla nieznanych funkcji i
+dzielenie przez zero; Widzieć`scarlett_unsupported_tests`.
 
 ### Smyczki
 
-The`string`typ (zapisany jako`string`Lub`std::string`) jest typem pierwszorzędnym — sprawdza się
-zmienne lokalne, parametry i wartości zwracane chronionych funkcji. Obsługiwane operacje:
+The`string`typ (zapisany jako`string`Lub`std::string`) i`char`typu są pierwszej klasy — oni
+praca dla zmiennych lokalnych, parametrów i wartości zwracanych chronionych funkcji. Obsługiwane operacje:
 
--   literały łańcuchowe, np.`"abc"`(z ucieczkami`\n \t \r \0 \\ \"`),
--   połączenie z`+`,
--   równość`==`i nierówność`!=`(wynik`bool`/`int`),
--   długość poprzez wbudowany`len(s)`(wraca`int`; dostępny również jako`length(s)`/`size(s)`).
+-   literały łańcuchowe`"abc"`(ucieka`\n \t \r \0 \\ \"`) i literały znakowe`'a'`(te same ucieczki),
+-   połączenie z`+`; Poufność`int`/`bool`/`char`z ciągiem konwertuje wartość na tekst
+    (`int`/`bool`dziesiętny,`char`pojedynczy znak), np.`"n=" + 5`->`"n=5"`,
+-   równość`==`/ nierówność`!=`(wynik`bool`/`int`) i uporządkowanie leksykograficzne`<`,`>`,`<=`,`>=`,
+-   długość przez`len(s)`/`length(s)`/`size(s)`lub metody`s.length()`/`s.size()`,
+-   indeksowanie/znaki:`s[i]`czyta A`char`,`s[i] = c`mutuje pozycję (semantyka wartości —
+    kopie są niezależne), z`char`arytmetyka/porównania (`r[i] - 32`,`c >= 'a'`),
+-   mutacja miejscowa:`s += x`,`s.append(x)`,`s.push_back(c)`,`s.clear()`,
+-   wywołania w stylu metody:`s.length()`,`s.size()`,`s.empty()`,`s.at(i)`,`s.substr(pos[, len])`,`s.front()`,`s.back()`(te same nazwy działają również jako funkcje darmowe, np.`substr(s, 1, 3)`),
+-   wartości char uczestniczą w ABI jako zwykłe liczby całkowite (w formacie`ints[]`gdy podpis również używa ciągów znaków).
 
-Przykład (`examples/strings.cpp`):
+Indeksowanie i zaciskanie mutacji w pozycjach poza zakresem (czytaj wydajności`0`, zapis jest niemożliwy); podciąg
+pozycje są zaciśnięte, a pominięta długość biegnie do końca sznurka. Ukryte`int`/`char`/`bool`→konwersje ciągów w`+`i porównanie to rozszerzenia podzbioru Scarlett.
+
+Przykład (`examples/strings.cpp`I`tests/test_string_ext.cpp`):
 
 ```cpp
 [[vm_protect]] std::string join(std::string a, std::string b) {
-    return a + "/" + b;              // concatenation + literal
+    return a + "/" + b;                          // concatenation + literal
 }
 [[vm_protect]] int same(std::string a, std::string b) {
-    if (a == b) return 1;            // string comparison
+    if (a == b) return 1;                        // equality
     return 0;
 }
-[[vm_protect]] std::string repeat(std::string s, int n) {
-    std::string r = "";
-    for (int i = 0; i < n; i = i + 1) r = r + s;
+[[vm_protect]] std::string upper(std::string s) {
+    std::string r = s;
+    for (int i = 0; i < r.length(); i = i + 1) {
+        if (r[i] >= 'a' && r[i] <= 'z') r[i] = r[i] - 32;  // indexing + char arithmetic + mutation
+    }
     return r;
+}
+[[vm_protect]] std::string label(int n, std::string s) {
+    s += n;                                      // += with int->string conversion
+    return s.substr(0, 3).append("!");           // substr + method-style mutation
 }
 ```
 
-Wewnątrz ciągów VM znajdują się na dedykowanej stercie — rejestr przechowuje uchwyt (indeks) i literały
-przejdź do zaszyfrowanej puli funkcji w pliku`.scarlett`blok (format kodu bajtowego v2). Funkcje
-którego podpis zawiera ciąg znaków, użyj rozszerzonego ABI (`scarlett_call_blob_str`/`ints[]`+`strs[]`wariant).
-
-Celowo**nie**obsługiwane w tej wersji: indeksowanie/znaki (`s[i]`), kolejność ciągów
-(`<`,`>`, …), mutacja lokalna, wywołania w stylu metody, takie jak`s.length()`(parser tego nie robi
-uchwyt`.`) i miksuję`int + string`.`len(s)`jest wbudowaną maszyną wirtualną — plik źródłowy korzystający z niej kompiluje się
-natywnie dopiero po zaciemnieniu (wewnątrz chronionej funkcji jest ona zastępowana przez kod bajtowy).
+`len(s)`oraz metody wbudowane (`empty`,`at`,`substr`,`append`,`push_back`,`clear`,`front`,`back`) są wbudowane w maszyny wirtualne — plik źródłowy korzystający z nich kompiluje się natywnie dopiero po zaciemnieniu (wewnątrz
+funkcją chronioną, są one zastępowane kodem bajtowym). Funkcje, których podpis zawiera ciąg znaków
+rozszerzony ABI (`scarlett_call_blob_str`/`ints[]`+`strs[]`wariant), jak opisano powyżej.
 
 ## Buduj rurociągi
 

@@ -35,8 +35,8 @@ ctest --test-dir build -C Release
 
 `<name>.protected.cpp`不是独立的——它调用`scarlett::scarlett_call_blob`从`scarlett_runtime`库，所以它必须链接到它（就像`CMakeLists.txt`为了`scarlett_runtime`/`scarlett`).
 
-该项目已经为以下示例提供了条件 CMake 目标`examples/`:`demo_protected`（从`out/demo.protected.cpp`） 和`more_protected`（从`out/more.protected.cpp`）。他们出现在
-仅在相应的之后构建`.protected.cpp`文件已生成并重新配置项目：
+该项目已经为以下示例提供了条件 CMake 目标`examples/`:`demo_protected`（从`out/demo.protected.cpp`),`more_protected`（从`out/more.protected.cpp`） 和`strings_protected`（从`out/strings.protected.cpp`）。它们仅在构建之后出现
+相应的`.protected.cpp`文件已生成并重新配置项目：
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022"
@@ -63,51 +63,85 @@ cl /std:c++17 /EHsc examples\demo.cpp /Fe:demo_original.exe
 
 ## 测试
 
--   `scarlett_tests`– VM、递归、完整性
--   `scarlett_diff_tests`– 与原生版本一致
--   `scarlett_fuzz_tests`– 1000 次迭代
--   `scarlett_for_tests`–`for`循环降低和执行
+运行整个套件`ctest --test-dir build -C Release --output-on-failure`（或反对`build-debug`，其中内部断言也处于活动状态）。测试二进制文件：
+
+-   `scarlett_tests`– VM基础知识、递归、篡改/完整性检查
+-   `scarlett_diff_tests`– 与本机 C++ for 循环和算术的差异一致
+-   `scarlett_fuzz_tests`– 1000 次随机差分迭代
+-   `scarlett_for_tests`–`for`循环降低和执行（空子句，`break`/`continue`，模糊）
+-   `scarlett_string_tests`– 基本字符串操作和字符串 ABI
+-   `scarlett_string_ext_tests`– 扩展字符串/字符子集：索引、字典顺序、
+    原地突变，方法（`length`/`size`/`empty`/`at`/`substr`/`append`/`push_back`/`clear`/`front`/`back`),`int`/`char`mixing,`+=`、值语义、ABI 蹦床、篡改完整性
+-   `scarlett_control_tests`–`do-while`,`break`和`continue`控制流程
+-   `scarlett_subset_ext_tests`– 更广泛支持的子集：`if`/`else-if`链、算术、
+    比较、逻辑和位运算符 (`&`,`|`,`^`)、复合赋值、嵌套循环、
+    早期返回、递归和互递归，`bool`/`char`/`void`函数、字符算术、
+    固定索引/子字符串边界（模糊）、链式方法、转义包括`\0`
+-   `scarlett_unsupported_tests`– 负边界测试（子集之外的构造失败
+    干净地而不是错误编译）：解析数组、指针/引用、浮点的错误，`++`/`--`,`const`,`switch`， 当地的`struct`/`class`, 三元`?:`, 演员表,`sizeof`, 逗号
+    运算符、lambda、`goto`、全局变量；降低班次、字符串的错误`-`/`*`/`/`/`%`/逻辑/按位运算符、字符串上的一元运算符、未知或误用的方法
+    （`find`,`insert`,`erase`,`replace`,`pop_back`,`resize`,`compare`,`c_str`，错误数量），
+    非左值赋值目标，以及`break`/`continue`外循环；未知的运行时错误
+    功能（包括`std::`-限定名称）和除/模为零
 
 ## M4瞄准镜
 
-支持的 C++ 子集：int/bool/void、算术、比较、局部变量、if、while、do-while、for、break、 continue、函数调用、return、递归。
-受保护的函数通过 ABI（参数和结果）端到端工作，并返回与本机版本相同的结果。
+支持的 C++ 子集：int/bool/void/char/string、算术、按位 (`&`,`|`,`^`）和
+比较（包括字典字符串排序）、复合赋值、局部变量、
+if/else-if、while、do-while、for、break、continue、函数调用、return、递归（包括
+相互递归）。受保护的函数通过 ABI（参数和结果）端到端地工作
+返回与本机版本相同的结果。
+
+在此子集之外进行构造（数组、指针/引用、浮点、`++`/`--`,`const`,`switch`,`struct`/`class`, 三元`?:`, 演员表,`sizeof`、逗号运算符、lambda、全局变量、移位、
+不支持的字符串运算符/方法、非左值赋值、`break`/`continue`外循环）是
+在解析/降低时因错误而被拒绝，或者在运行时因未知函数而彻底失败，并且
+除以零；看`scarlett_unsupported_tests`.
 
 ### 弦乐
 
-这`string`类型（写为`string`或者`std::string`) 是一流的类型——它适用于
-受保护函数的局部变量、参数和返回值。支持的操作：
+这`string`类型（写为`string`或者`std::string`）和`char`类型是一流的——他们
+适用于受保护函数的局部变量、参数和返回值。支持的操作：
 
--   字符串文字，例如`"abc"`（有转义`\n \t \r \0 \\ \"`),
--   连接与`+`,
--   平等`==`和不平等`!=`（结果`bool`/`int`),
--   通过内置的长度`len(s)`（返回`int`;也可用作`length(s)`/`size(s)`).
+-   字符串文字`"abc"`（逃脱`\n \t \r \0 \\ \"`) 和 char 文字`'a'`（同样的转义），
+-   连接与`+`; mixing`int`/`bool`/`char`使用字符串将值转换为文本
+    （`int`/`bool`小数，`char`单个字符），例如`"n=" + 5`->`"n=5"`,
+-   平等`==`/ 不平等`!=`（结果`bool`/`int`) 和字典顺序`<`,`>`,`<=`,`>=`,
+-   长度通过`len(s)`/`length(s)`/`size(s)`或方法`s.length()`/`s.size()`,
+-   索引/字符：`s[i]`读到`char`,`s[i] = c`改变位置（值语义 -
+    副本是独立的），其中`char`算术/比较 (`r[i] - 32`,`c >= 'a'`),
+-   原地突变：`s += x`,`s.append(x)`,`s.push_back(c)`,`s.clear()`,
+-   方法风格的调用：`s.length()`,`s.size()`,`s.empty()`,`s.at(i)`,`s.substr(pos[, len])`,`s.front()`,`s.back()`（相同的名称也可以用作自由函数，例如`substr(s, 1, 3)`),
+-   char 值作为普通整数参与 ABI（在`ints[]`当签名也使用字符串时）。
 
-例子 （`examples/strings.cpp`):
+索引和突变钳位超出范围的位置（读取产量`0`，写入是无操作）；子串
+位置被夹紧，省略的长度延伸到字符串的末尾。隐含的`int`/`char`/`bool`→字符串转换`+`和比较是 Scarlett 子集扩展。
+
+例子 （`examples/strings.cpp`和`tests/test_string_ext.cpp`):
 
 ```cpp
 [[vm_protect]] std::string join(std::string a, std::string b) {
-    return a + "/" + b;              // concatenation + literal
+    return a + "/" + b;                          // concatenation + literal
 }
 [[vm_protect]] int same(std::string a, std::string b) {
-    if (a == b) return 1;            // string comparison
+    if (a == b) return 1;                        // equality
     return 0;
 }
-[[vm_protect]] std::string repeat(std::string s, int n) {
-    std::string r = "";
-    for (int i = 0; i < n; i = i + 1) r = r + s;
+[[vm_protect]] std::string upper(std::string s) {
+    std::string r = s;
+    for (int i = 0; i < r.length(); i = i + 1) {
+        if (r[i] >= 'a' && r[i] <= 'z') r[i] = r[i] - 32;  // indexing + char arithmetic + mutation
+    }
     return r;
+}
+[[vm_protect]] std::string label(int n, std::string s) {
+    s += n;                                      // += with int->string conversion
+    return s.substr(0, 3).append("!");           // substr + method-style mutation
 }
 ```
 
-在虚拟机内部，字符串位于专用堆上——寄存器保存句柄（索引）和文字
-进入加密的每个功能池`.scarlett`块（字节码格式 v2）。功能
-其签名包含一个字符串，使用扩展 ABI (`scarlett_call_blob_str`/ 这`ints[]`+`strs[]`变体）。
-
-故意地**不是**此版本支持：索引/字符（`s[i]`), 字符串排序
-（`<`,`>`，...），就地突变，方法式调用，例如`s.length()`（解析器不
-手柄`.`），并混合`int + string`.`len(s)`是一个内置的VM——使用它编译的源文件
-原生地仅在混淆之后（在受保护的函数内它被字节码替换）。
+`len(s)`以及内置方法（`empty`,`at`,`substr`,`append`,`push_back`,`clear`,`front`,`back`）是 VM 内置函数 - 使用它们的源文件仅在混淆后才进行本机编译（内部
+受保护的函数，它们被字节码替换）。签名包含字符串的函数使用
+扩展 ABI (`scarlett_call_blob_str`/ 这`ints[]`+`strs[]`变体），如上所述。
 
 ## 建设管道
 

@@ -35,8 +35,8 @@ als statisches Byte-Array.
 
 `<name>.protected.cpp`ist nicht in sich geschlossen – es ruft`scarlett::scarlett_call_blob`aus dem`scarlett_runtime`Bibliothek, also muss es damit verlinkt werden (genau wie in`CMakeLists.txt`für`scarlett_runtime`/`scarlett`).
 
-Das Projekt stellt bereits bedingte CMake-Ziele für die Beispiele in bereit`examples/`:`demo_protected`(aus`out/demo.protected.cpp`) Und`more_protected`(aus`out/more.protected.cpp`). Sie erscheinen in der
-erst nach dem entsprechenden bauen`.protected.cpp`Datei wurde generiert und das Projekt neu konfiguriert:
+Das Projekt stellt bereits bedingte CMake-Ziele für die Beispiele in bereit`examples/`:`demo_protected`(aus`out/demo.protected.cpp`),`more_protected`(aus`out/more.protected.cpp`) Und`strings_protected`(aus`out/strings.protected.cpp`). Sie erscheinen im Build erst nach dem
+entsprechend`.protected.cpp`Datei wurde generiert und das Projekt neu konfiguriert:
 
 ```powershell
 cmake -S . -B build -G "Visual Studio 17 2022"
@@ -63,51 +63,85 @@ für`demo`Und`more`, wird für beliebige Dateinamen nicht automatisch generiert.
 
 ## Tests
 
--   `scarlett_tests`– VM, Rekursion, Integrität
--   `scarlett_diff_tests`– Zustimmung zur nativen Version
--   `scarlett_fuzz_tests`– 1000 Iterationen
--   `scarlett_for_tests`–`for`Schleifenabsenkung und -ausführung
+Führen Sie die gesamte Suite mit aus`ctest --test-dir build -C Release --output-on-failure`(oder dagegen`build-debug`, wo auch interne Behauptungen aktiv sind). Binärdateien testen:
+
+-   `scarlett_tests`– VM-Grundlagen, Rekursion, Manipulations-/Integritätsprüfungen
+-   `scarlett_diff_tests`– Differenzielle Übereinstimmung mit nativem C++ für Schleifen und Arithmetik
+-   `scarlett_fuzz_tests`– 1000 randomisierte Differentialiterationen
+-   `scarlett_for_tests`–`for`Schleifenabsenkung und -ausführung (leere Klauseln,`break`/`continue`, Flaum)
+-   `scarlett_string_tests`– Grundlegende String-Operationen und String-ABI
+-   `scarlett_string_ext_tests`– erweiterte String/Char-Teilmenge: Indizierung, lexikografische Sortierung,
+    In-Place-Mutation, Methoden (`length`/`size`/`empty`/`at`/`substr`/`append`/`push_back`/`clear`/`front`/`back`),`int`/`char`Vertraulichkeit,`+=`, Wertesemantik, ABI-Trampoline, Manipulationsintegrität
+-   `scarlett_control_tests`–`do-while`,`break`Und`continue`Kontrollfluss
+-   `scarlett_subset_ext_tests`– breitere unterstützte Teilmenge:`if`/`else-if`Ketten, Arithmetik,
+    Vergleich, logische und bitweise Operatoren (`&`,`|`,`^`), zusammengesetzte Zuweisungen, verschachtelte Schleifen,
+    frühe Rückkehr, Rekursion und gegenseitige Rekursion,`bool`/`char`/`void`Funktionen, char-Arithmetik,
+    geklemmte Index-/Substr-Grenzen (fuzzed), verkettete Methoden, Escapes einschließlich`\0`
+-   `scarlett_unsupported_tests`– Negative Grenztests (Konstrukte außerhalb der Teilmenge schlagen fehl
+    sauber statt falsch kompilieren): Analysefehler für Arrays, Zeiger/Referenzen, Gleitkomma,`++`/`--`,`const`,`switch`, lokal`struct`/`class`, ternär`?:`, Abgüsse,`sizeof`, Komma
+    Operator, Lambdas,`goto`, globale Variablen; Absenkfehler für Schichten, Zeichenfolge`-`/`*`/`/`/`%`/logische/bitweise Operatoren, unäre Operatoren für Zeichenfolgen, unbekannte oder missbrauchte Methoden
+    (`find`,`insert`,`erase`,`replace`,`pop_back`,`resize`,`compare`,`c_str`, falsche Arität),
+    Nicht-Wert-Zuweisungsziele und`break`/`continue`Außenschlaufen; Laufzeitfehler für unbekannt
+    Funktionen (inkl`std::`-qualifizierte Namen) und Division/Modulo durch Null
 
 ## M4-Zielfernrohr
 
-Unterstützte C++-Teilmenge: int/bool/void, Arithmetik, Vergleiche, lokale Variablen, if, while, for, Funktionsaufrufe, Rückgabe, Rekursion.
-Geschützte Funktionen arbeiten durchgängig über die ABI (Argumente und Ergebnis) und geben das gleiche Ergebnis wie die native Version zurück.
+Unterstützte C++-Teilmenge: int/bool/void/char/string, arithmetisch, bitweise (`&`,`|`,`^`) und
+Vergleiche (einschließlich lexikografischer Zeichenfolgenreihenfolge), zusammengesetzte Zuweisungen, lokale Variablen,
+if/else-if, while, do-while, for, break, continue, Funktionsaufrufe, return, Rekursion (einschließlich
+gegenseitige Rekursion). Geschützte Funktionen funktionieren durchgängig über die ABI (Argumente und Ergebnis) und
+gibt das gleiche Ergebnis wie die native Version zurück.
+
+Konstrukte außerhalb dieser Teilmenge (Arrays, Zeiger/Referenzen, Gleitkomma,`++`/`--`,`const`,`switch`,`struct`/`class`, ternär`?:`, Abgüsse,`sizeof`, Kommaoperator, Lambdas, Globals, Verschiebungen,
+nicht unterstützte String-Operatoren/-Methoden, Nicht-L-Wert-Zuweisung,`break`/`continue`Außenschleifen) sind
+mit einem Fehler zum Parse-/Verringerungszeitpunkt abgelehnt oder zur Laufzeit für unbekannte Funktionen sauber fehlgeschlagen und
+Division durch Null; sehen`scarlett_unsupported_tests`.
 
 ### Saiten
 
-Der`string`Typ (geschrieben als`string`oder`std::string`) ist ein erstklassiger Typ – er funktioniert für
-lokale Variablen, Parameter und Rückgabewerte geschützter Funktionen. Unterstützte Operationen:
+Der`string`Typ (geschrieben als`string`oder`std::string`) und die`char`Typ sind erstklassig – sie
+Arbeit für lokale Variablen, Parameter und Rückgabewerte geschützter Funktionen. Unterstützte Operationen:
 
--   String-Literale, z.B.`"abc"`(mit Fluchten`\n \t \r \0 \\ \"`),
--   Verkettung mit`+`,
--   Gleichwertigkeit`==`und Ungleichheit`!=`(Ergebnis`bool`/`int`),
--   Länge über die eingebaute`len(s)`(kommt zurück`int`; auch erhältlich als`length(s)`/`size(s)`).
+-   String-Literale`"abc"`(Flucht`\n \t \r \0 \\ \"`) und char-Literale`'a'`(gleiche Fluchten),
+-   Verkettung mit`+`; Vertraulichkeit`int`/`bool`/`char`mit einer Zeichenfolge wandelt den Wert in Text um
+    (`int`/`bool`dezimal,`char`ein einzelnes Zeichen), z.B.`"n=" + 5`->`"n=5"`,
+-   Gleichwertigkeit`==`/ Ungleichheit`!=`(Ergebnis`bool`/`int`) und lexikografische Ordnung`<`,`>`,`<=`,`>=`,
+-   Länge über`len(s)`/`length(s)`/`size(s)`oder Methoden`s.length()`/`s.size()`,
+-   Indizierung/Zeichen:`s[i]`liest a`char`,`s[i] = c`mutiert eine Position (Wertsemantik –
+    Kopien sind unabhängig), mit`char`Arithmetik/Vergleiche (`r[i] - 32`,`c >= 'a'`),
+-   In-Place-Mutation:`s += x`,`s.append(x)`,`s.push_back(c)`,`s.clear()`,
+-   Aufrufe im Methodenstil:`s.length()`,`s.size()`,`s.empty()`,`s.at(i)`,`s.substr(pos[, len])`,`s.front()`,`s.back()`(dieselben Namen funktionieren auch als freie Funktionen, z.B.`substr(s, 1, 3)`),
+-   char-Werte nehmen als einfache Ganzzahlen am ABI teil (in`ints[]`wenn eine Signatur auch Strings verwendet).
 
-Beispiel (`examples/strings.cpp`):
+Indizierung und Mutation klemmen Positionen außerhalb des Bereichs (Leseausbeuten).`0`, schreiben ist ein No-Op); Teilzeichenfolge
+Positionen werden geklemmt und eine ausgelassene Länge läuft bis zum Ende der Saite. Das Implizite`int`/`char`/`bool`→String-Konvertierungen in`+`und Vergleich sind Scarlett-Teilmengenerweiterungen.
+
+Beispiel (`examples/strings.cpp`Und`tests/test_string_ext.cpp`):
 
 ```cpp
 [[vm_protect]] std::string join(std::string a, std::string b) {
-    return a + "/" + b;              // concatenation + literal
+    return a + "/" + b;                          // concatenation + literal
 }
 [[vm_protect]] int same(std::string a, std::string b) {
-    if (a == b) return 1;            // string comparison
+    if (a == b) return 1;                        // equality
     return 0;
 }
-[[vm_protect]] std::string repeat(std::string s, int n) {
-    std::string r = "";
-    for (int i = 0; i < n; i = i + 1) r = r + s;
+[[vm_protect]] std::string upper(std::string s) {
+    std::string r = s;
+    for (int i = 0; i < r.length(); i = i + 1) {
+        if (r[i] >= 'a' && r[i] <= 'z') r[i] = r[i] - 32;  // indexing + char arithmetic + mutation
+    }
     return r;
+}
+[[vm_protect]] std::string label(int n, std::string s) {
+    s += n;                                      // += with int->string conversion
+    return s.substr(0, 3).append("!");           // substr + method-style mutation
 }
 ```
 
-Innerhalb der VM befinden sich Strings auf einem dedizierten Heap – ein Register enthält ein Handle (Index) und Literale
-Gehen Sie in einen verschlüsselten Pool pro Funktion im`.scarlett`Block (Bytecode-Format v2). Funktionen
-deren Signatur eine Zeichenfolge enthält, verwenden Sie die erweiterte ABI (`scarlett_call_blob_str`/ Die`ints[]`+`strs[]`Variante).
-
-Absichtlich**nicht**In dieser Version unterstützt: indexing/characters (`s[i]`), String-Reihenfolge
-(`<`,`>`, …), In-Place-Mutation, Aufrufe im Methodenstil wie z`s.length()`(Der Parser nicht
-Griff`.`) und Mischen`int + string`.`len(s)`ist eine integrierte VM – eine Quelldatei, die sie kompiliert
-nativ nur nach Verschleierung (innerhalb einer geschützten Funktion wird es durch Bytecode ersetzt).
+`len(s)`und die eingebaute Methode (`empty`,`at`,`substr`,`append`,`push_back`,`clear`,`front`,`back`) sind VM-Integrationen – eine Quelldatei, die sie verwendet, wird erst nach der Verschleierung (innerhalb) nativ kompiliert
+eine geschützte Funktion werden sie durch Bytecode ersetzt). Funktionen, deren Signatur eine Zeichenfolge enthält, verwenden
+der erweiterte ABI (`scarlett_call_blob_str`/ Die`ints[]`+`strs[]`Variante), wie oben beschrieben.
 
 ## Bauen Sie Pipelines
 
