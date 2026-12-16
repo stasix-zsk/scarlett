@@ -73,7 +73,7 @@ void Parser::tokenize() {
         if (isIdentStart(c)) {
             size_t j=i; while (j<src_.size() && isIdentChar(src_[j])) ++j; // zbiera znaki identyfikatora
             t.type=Token::Ident; t.text=src_.substr(i,j-i); i=j;
-            if (t.text=="int"||t.text=="bool"||t.text=="void"||t.text=="string"||t.text=="char"||t.text=="if"||t.text=="else"||t.text=="while"||t.text=="do"||t.text=="for"||t.text=="break"||t.text=="continue"||t.text=="return"||t.text=="true"||t.text=="false") t.type=Token::Kw;
+            if (t.text=="int"||t.text=="bool"||t.text=="void"||t.text=="string"||t.text=="char"||t.text=="if"||t.text=="else"||t.text=="while"||t.text=="do"||t.text=="for"||t.text=="switch"||t.text=="case"||t.text=="default"||t.text=="break"||t.text=="continue"||t.text=="return"||t.text=="true"||t.text=="false") t.type=Token::Kw;
             // ergonomia podzbioru: "std::string" (z dowolnymi odstepami) traktujemy
             // jak pojedynczy typ "string", by akceptowac naturalny zapis C++.
             if (t.text=="std") {
@@ -280,6 +280,38 @@ std::shared_ptr<Stmt> Parser::parseStmt(){
         if (peek().text!=")") s->forPost=parseExpr();
         expect(")");
         s->body=parseStmt();
+        return s;
+    }
+    if (peek().text=="switch") {
+        // switch ( expr ) { case K: ... default: ... }
+        // cialo przechowujemy jako plaska liste instrukcji w s->stmts, z markerami
+        // Case (etykieta w s->expr) i Default pomieszanymi ze zwyklymi instrukcjami.
+        // Pozwala to zachowac przechodzenie (fallthrough) i dowolna kolejnosc default.
+        next();
+        expect("(");
+        auto cond=parseExpr();
+        expect(")");
+        auto s=std::make_shared<Stmt>(); s->kind=Stmt::Switch; s->cond=cond;
+        expect("{");
+        // petla zbiera etykiety case/default oraz instrukcje cial az do klamry zamykajacej
+        while (peek().text!="}" && peek().type!=Token::Eof) {
+            if (peek().text=="case") {
+                next();
+                auto ce=parseExpr();
+                expect(":");
+                auto cs=std::make_shared<Stmt>(); cs->kind=Stmt::Case; cs->expr=ce;
+                s->stmts.push_back(cs);
+            } else if (peek().text=="default") {
+                next();
+                expect(":");
+                auto ds=std::make_shared<Stmt>(); ds->kind=Stmt::Default;
+                s->stmts.push_back(ds);
+            } else {
+                s->stmts.push_back(parseStmt());
+                if (!error_.empty()) return s;
+            }
+        }
+        expect("}");
         return s;
     }
     if (peek().text=="return") {
