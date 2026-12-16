@@ -39,6 +39,11 @@ if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/out/strings.protected.cpp)
     target_link_libraries(strings_protected PRIVATE scarlett_runtime)
 endif()
 
+if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/out/arrays.protected.cpp)
+    add_executable(arrays_protected out/arrays.protected.cpp)
+    target_link_libraries(arrays_protected PRIVATE scarlett_runtime)
+endif()
+
 # Tests
 enable_testing()
 add_executable(scarlett_tests tests/test_vm.cpp)
@@ -76,3 +81,7 @@ add_test(NAME scarlett_subset_ext_tests COMMAND scarlett_subset_ext_tests)
 add_executable(scarlett_unsupported_tests tests/test_unsupported.cpp)
 target_link_libraries(scarlett_unsupported_tests PRIVATE scarlett_runtime)
 add_test(NAME scarlett_unsupported_tests COMMAND scarlett_unsupported_tests)
+
+add_executable(scarlett_array_tests tests/test_array.cpp)
+target_link_libraries(scarlett_array_tests PRIVATE scarlett_runtime)
+add_test(NAME scarlett_array_tests COMMAND scarlett_array_tests)
