@@ -20,7 +20,7 @@ struct Lowerer {
     std::map<std::string,ValueType> varTypes;   // typ kazdej zmiennej (do inferencji napisow)
     std::map<std::string,int> strlits;          // deduplikacja literalow w puli stringow funkcji
     int regCount = 0;
-    struct LoopCtx { std::string start, body, end, cont; };
+    struct LoopCtx { std::string start, body, end, cont; bool isSwitch=false; };
     std::vector<LoopCtx> loops;
     int newReg() { return regCount++; }
     IRModule& mod;
@@ -461,6 +461,44 @@ struct Lowerer {
             IRInst labe; labe.op=IROp::LABEL; labe.label=Lend; fn.code.push_back(labe);
             return;
         }
+        if (s->kind == Stmt::Switch) {
+            // switch desugaruje sie do: oblicz wartosc raz; sekcja rozsylania
+            // (porownaj z kazda etykieta case i skocz do jej ciala); jesli nic nie
+            // pasuje -> default albo koniec. Ciala wypisywane w kolejnosci zrodlowej,
+            // bez skokow miedzy nimi, co zachowuje przechodzenie (fallthrough).
+            // break w switch wychodzi do Lend; continue odnosi sie do najblizszej petli.
+            LRes v = lowerExpr(s->cond);
+            int base = (int)fn.code.size();
+            std::string Lend = "L"+std::to_string(base)+"swe";
+            std::vector<std::string> clauseLabels(s->stmts.size());
+            std::string defaultLabel;
+            // sekcja rozsylania: dla kazdego case porownanie rownosciowe + skok warunkowy
+            for (size_t k=0;k<s->stmts.size();++k) {
+                if (s->stmts[k]->kind == Stmt::Case) {
+                    clauseLabels[k] = "L"+std::to_string(base)+"sc"+std::to_string(k);
+                    LRes cv = lowerExpr(s->stmts[k]->expr);
+                    int t = newReg();
+                    IRInst cmp; cmp.op=IROp::CMPEQ; cmp.dst=t; cmp.a=v.reg; cmp.b=cv.reg; fn.code.push_back(cmp);
+                    IRInst bif; bif.op=IROp::JMPIF; bif.a=t; bif.label=clauseLabels[k]; fn.code.push_back(bif);
+                } else if (s->stmts[k]->kind == Stmt::Default) {
+                    clauseLabels[k] = "L"+std::to_string(base)+"sd"+std::to_string(k);
+                    defaultLabel = clauseLabels[k];
+                }
+            }
+            IRInst jmp; jmp.op=IROp::JMP; jmp.label = defaultLabel.empty() ? Lend : defaultLabel; fn.code.push_back(jmp);
+            // sekcja cial: etykieta w miejscu kazdego case/default, reszta to zwykle instrukcje
+            loops.push_back({Lend, Lend, Lend, "", true});
+            for (size_t k=0;k<s->stmts.size();++k) {
+                if (s->stmts[k]->kind == Stmt::Case || s->stmts[k]->kind == Stmt::Default) {
+                    IRInst lab; lab.op=IROp::LABEL; lab.label=clauseLabels[k]; fn.code.push_back(lab);
+                } else {
+                    lowerStmt(s->stmts[k]);
+                }
+            }
+            loops.pop_back();
+            IRInst labe; labe.op=IROp::LABEL; labe.label=Lend; fn.code.push_back(labe);
+            return;
+        }
         if (s->kind == Stmt::DoWhile) {
             std::string Lbody = "L"+std::to_string(fn.code.size())+"d";
             std::string Lcond = "L"+std::to_string(fn.code.size())+"dc";
@@ -481,8 +519,11 @@ struct Lowerer {
             return;
         }
         if (s->kind == Stmt::Continue) {
-            if (loops.empty()) { fail("continue poza petla"); return; }
-            IRInst jmp; jmp.op=IROp::JMP; jmp.label=loops.back().cont; fn.code.push_back(jmp);
+            // continue odnosi sie do najblizszej PETLI (switch pomijamy, jak w C++)
+            int li = -1;
+            for (int k=(int)loops.size()-1; k>=0; --k) if (!loops[k].isSwitch) { li = k; break; }
+            if (li < 0) { fail("continue poza petla"); return; }
+            IRInst jmp; jmp.op=IROp::JMP; jmp.label=loops[li].cont; fn.code.push_back(jmp);
             return;
         }
         if (s->kind == Stmt::Return) {
