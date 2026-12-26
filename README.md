@@ -34,6 +34,36 @@ The `.scarlett` and `.meta` files are only a preview/metadata of the encrypted b
 the `.protected.cpp` file alone is enough, because the encrypted bytecode is embedded directly in its code
 as a static byte array.
 
+### Project manifest
+
+For a reusable multi-file invocation, pass a version 1 JSON manifest:
+
+```json
+{
+  "version": 1,
+  "inputs": [
+    { "path": "examples/demo.cpp", "protect": ["mul", "factorial"] },
+    { "path": "examples/more.cpp", "protect": ["fib", "sum", "max2"] }
+  ],
+  "seed": { "mode": "fixed", "value": 42 },
+  "output": { "directory": "out" }
+}
+```
+
+Save it as `scarlett.json` and run `scarlett --manifest scarlett.json`. Each input produces the
+same three output files described above. Input paths and the output directory are resolved relative
+to the manifest file. `inputs` must be a non-empty array of objects with a non-empty `path`; each
+may include a `protect` array of function names. The required `seed` is either
+`{"mode":"random"}` or `{"mode":"fixed","value":N}` (an unsigned 64-bit integer, including 0).
+The required `output.directory` is a non-empty path. Unsupported fields and schema versions are
+rejected with a location-aware error.
+
+Explicit CLI options override the matching manifest settings regardless of their position:
+`--input` replaces the manifest's input list and its per-input protection settings, `--protect`
+replaces the requested protected-function list for every selected input, `--seed` replaces the
+seed policy with a fixed seed, and `--outdir` replaces the output directory. Without
+`--manifest`, the original single-input CLI form remains available.
+
 ## Running the protected version
 
 `<name>.protected.cpp` is not self-contained — it calls `scarlett::scarlett_call_blob`

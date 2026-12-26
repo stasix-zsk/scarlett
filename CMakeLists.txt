@@ -19,6 +19,7 @@ target_include_directories(scarlett_runtime PUBLIC include)
 # Toolchain CLI
 add_executable(scarlett
     src/cli/main.cpp
+    src/cli/Manifest.cpp
 )
 target_link_libraries(scarlett PRIVATE scarlett_runtime)
 
@@ -97,3 +98,17 @@ add_test(NAME scarlett_switch_tests COMMAND scarlett_switch_tests)
 add_executable(scarlett_array_tests tests/test_array.cpp)
 target_link_libraries(scarlett_array_tests PRIVATE scarlett_runtime)
 add_test(NAME scarlett_array_tests COMMAND scarlett_array_tests)
+
+add_executable(scarlett_manifest_tests
+    tests/test_manifest.cpp
+    src/cli/Manifest.cpp
+)
+target_include_directories(scarlett_manifest_tests PRIVATE src/cli)
+add_test(NAME scarlett_manifest_tests COMMAND scarlett_manifest_tests)
+add_test(NAME scarlett_manifest_cli_tests
+    COMMAND "${CMAKE_COMMAND}"
+        "-DSCARLETT_CLI=$<TARGET_FILE:scarlett>"
+        "-DSOURCE_DIR=${CMAKE_CURRENT_SOURCE_DIR}"
+        "-DTEST_DIR=${CMAKE_CURRENT_BINARY_DIR}/manifest-cli-test"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_manifest_cli.cmake"
+)
