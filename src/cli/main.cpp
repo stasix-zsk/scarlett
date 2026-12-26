@@ -1,6 +1,7 @@
 // main.cpp: narzedzie CLI "scarlett" - wczytuje plik .cpp, parsuje go,
 // oznacza wskazane funkcje jako chronione, tlumaczy je AST->IR->bajtkod,
 // szyfruje i zapisuje .scarlett/.protected.cpp/.meta w katalogu wyjsciowym.
+#include "Manifest.h"
 #include "scarlett/Parser.h"
 #include "scarlett/Lower.h"
 #include "scarlett/Backend.h"
@@ -15,17 +16,24 @@
 #include <vector>
 #include <random>
 #include <map>
+#include <set>
+#include <limits>
 
 namespace fs = std::filesystem;
 
-static std::string readFile(const std::string& path) {
+static bool readFile(const std::string& path, std::string& content) {
     std::ifstream f(path, std::ios::binary);
-    std::ostringstream ss; ss << f.rdbuf(); return ss.str();
+    if (!f) return false;
+    std::ostringstream ss; ss << f.rdbuf();
+    if (f.bad()) return false;
+    content = ss.str();
+    return true;
 }
 
-static void writeFile(const std::string& path, const std::string& content) {
+static bool writeFile(const std::string& path, const std::string& content) {
     std::ofstream f(path, std::ios::binary);
     f << content;
+    return static_cast<bool>(f);
 }
 
 static std::vector<std::string> split(const std::string& s, char d) {
@@ -49,38 +57,162 @@ static std::string typeStr(scarlett::ValueType t) {
     return "void";
 }
 
+static bool parseSeed(const std::string& value, uint64_t& seed) {
+    if (value.empty()) return false;
+    uint64_t parsed = 0;
+    for (char ch : value) {
+        if (ch < '0' || ch > '9') return false;
+        uint64_t digit = static_cast<uint64_t>(ch - '0');
+        if (parsed > (std::numeric_limits<uint64_t>::max() - digit) / 10) return false;
+        parsed = parsed * 10 + digit;
+    }
+    seed = parsed;
+    return true;
+}
+
 int main(int argc, char** argv) {
-    std::string input, outdir = ".", protectList;
-    uint64_t seed = 0;
-    // petla odczytuje argumenty wiersza polecen (--input/--outdir/--protect/--seed)
+    std::string manifestPath, cliInput, cliOutdir, cliProtect, cliSeedText;
+    bool hasInput = false, hasOutdir = false, hasProtect = false, hasSeed = false;
+    auto optionValue = [&](int& index, const std::string& option, std::string& value) {
+        if (index + 1 >= argc) {
+            std::cerr << "error: " << option << " requires a value\n";
+            return false;
+        }
+        value = argv[++index];
+        return true;
+    };
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
-        if (a == "--input" || a == "-i") { input = argv[++i]; }
-        else if (a == "--outdir" || a == "-o") { outdir = argv[++i]; }
-        else if (a == "--protect" || a == "-p") { protectList = argv[++i]; }
-        else if (a == "--seed") { seed = std::stoull(argv[++i]); }
+        if (a == "--manifest") {
+            if (!optionValue(i, a, manifestPath)) return 1;
+            if (manifestPath.empty()) {
+                std::cerr << "error: --manifest requires a non-empty path\n";
+                return 1;
+            }
+        } else if (a == "--input" || a == "-i") {
+            if (!optionValue(i, a, cliInput)) return 1;
+            hasInput = true;
+        } else if (a == "--outdir" || a == "-o") {
+            if (!optionValue(i, a, cliOutdir)) return 1;
+            hasOutdir = true;
+        } else if (a == "--protect" || a == "-p") {
+            if (!optionValue(i, a, cliProtect)) return 1;
+            hasProtect = true;
+        } else if (a == "--seed") {
+            if (!optionValue(i, a, cliSeedText)) return 1;
+            hasSeed = true;
+        } else if (a == "--help" || a == "-h") {
+            std::cout << "usage: scarlett --manifest project.json [--input file.cpp] "
+                         "[--protect f1,f2] [--outdir directory] [--seed N]\n"
+                         "   or: scarlett --input file.cpp [--protect f1,f2] "
+                         "[--outdir directory] [--seed N]\n";
+            return 0;
+        } else {
+            std::cerr << "error: unknown option '" << a << "'\n";
+            return 1;
+        }
     }
-    if (input.empty()) {
-        std::cerr << "uzycie: scarlett --input plik.cpp [--protect f1,f2] [--outdir katalog] [--seed N]\n";
+    if ((!manifestPath.empty() && manifestPath.find_first_not_of(" \t\r\n") == std::string::npos) ||
+        (hasInput && cliInput.find_first_not_of(" \t\r\n") == std::string::npos) ||
+        (hasOutdir && cliOutdir.find_first_not_of(" \t\r\n") == std::string::npos)) {
+        std::cerr << "error: manifest, input, and output directory values must not be empty\n";
         return 1;
     }
-    if (seed == 0) {
+
+    scarlett_cli::Manifest manifest;
+    std::vector<scarlett_cli::ManifestInput> inputs;
+    std::string outdir = ".";
+    bool randomSeed = true;
+    uint64_t seed = 0;
+    if (!manifestPath.empty()) {
+        std::string error;
+        if (!scarlett_cli::loadManifest(manifestPath, manifest, error)) {
+            std::cerr << "error: " << error << "\n";
+            return 1;
+        }
+        inputs = manifest.inputs;
+        outdir = manifest.outputDirectory;
+        randomSeed = manifest.randomSeed;
+        seed = manifest.seed;
+    } else {
+        outdir = hasOutdir ? cliOutdir : ".";
+        if (!hasInput) {
+            std::cerr << "error: provide --manifest or --input\n";
+            return 1;
+        }
+        inputs.push_back({cliInput, {}});
+    }
+
+    if (hasInput) {
+        inputs.clear();
+        inputs.push_back({cliInput, {}});
+    }
+    if (hasOutdir) outdir = cliOutdir;
+    if (hasProtect) {
+        std::vector<std::string> protectNames = split(cliProtect, ',');
+        for (auto& input : inputs) input.protect = protectNames;
+    }
+    if (hasSeed) {
+        if (!parseSeed(cliSeedText, seed)) {
+            std::cerr << "error: --seed must be an unsigned integer in the range 0.."
+                      << std::numeric_limits<uint64_t>::max() << "\n";
+            return 1;
+        }
+        randomSeed = false;
+    }
+    if (inputs.empty()) {
+        std::cerr << "error: manifest must contain at least one input\n";
+        return 1;
+    }
+    std::set<std::string> outputNames;
+    for (const auto& input : inputs) {
+        std::string base = fs::path(input.path).stem().string();
+        if (!outputNames.insert(base).second) {
+            std::cerr << "error: multiple inputs would write output files named '"
+                      << base << "'\n";
+            return 1;
+        }
+    }
+    if (randomSeed) {
         std::random_device rd;
         seed = ((uint64_t)rd() << 32) | rd();
     }
-
-    std::string src = readFile(input);
-    scarlett::Parser parser(src);
-    scarlett::Program prog = parser.parse();
-    if (!parser.error().empty()) {
-        std::cerr << "blad parsowania: " << parser.error() << "\n";
+    std::error_code outputError;
+    fs::create_directories(outdir, outputError);
+    if (outputError) {
+        std::cerr << "error: unable to create output directory '" << outdir
+                  << "': " << outputError.message() << "\n";
         return 1;
     }
 
-    std::vector<std::string> protectNames = split(protectList, ',');
+    for (const auto& job : inputs) {
+    const std::string& input = job.path;
+    std::string src;
+    if (!readFile(input, src)) {
+        std::cerr << "error: unable to read input file '" << input << "'\n";
+        return 1;
+    }
+    scarlett::Parser parser(src);
+    scarlett::Program prog = parser.parse();
+    if (!parser.error().empty()) {
+        std::cerr << "parse error in '" << input << "': " << parser.error() << "\n";
+        return 1;
+    }
+
+    for (const auto& protectedName : job.protect) {
+        auto found = std::find_if(prog.functions.begin(), prog.functions.end(),
+                                  [&](const scarlett::Function& function) {
+                                      return function.name == protectedName;
+                                  });
+        if (found == prog.functions.end()) {
+            std::cerr << "error: protected function '" << protectedName
+                      << "' was not found in input '" << input << "'\n";
+            return 1;
+        }
+    }
     // petla oznacza funkcje wymienione w --protect jako chronione
     for (auto& f : prog.functions) {
-        if (std::find(protectNames.begin(), protectNames.end(), f.name) != protectNames.end())
+        if (std::find(job.protect.begin(), job.protect.end(), f.name) != job.protect.end())
             f.protect = true;
     }
 
@@ -103,18 +235,22 @@ int main(int argc, char** argv) {
 
     scarlett::IRModule ir = scarlett::lowerProgram(prog, aliases);
     if (!ir.error.empty()) {
-        std::cerr << "blad tlumaczenia: " << ir.error << "\n";
+        std::cerr << "translation error in '" << input << "': " << ir.error << "\n";
         return 1;
     }
     scarlett::VMModule vm = scarlett::lowerToVM(ir);
     scarlett::EncodeResult enc = scarlett::encodeModule(vm, seed);
 
-    fs::create_directories(outdir);
     std::string base = fs::path(input).stem().string();
 
     {
         std::ofstream f(outdir + "/" + base + ".scarlett", std::ios::binary);
         f.write((const char*)enc.bytes.data(), (std::streamsize)enc.bytes.size());
+        if (!f) {
+            std::cerr << "error: unable to write output file '" << outdir << "/"
+                      << base << ".scarlett'\n";
+            return 1;
+        }
     }
 
     std::ostringstream cpp;
@@ -221,7 +357,11 @@ int main(int argc, char** argv) {
     for (auto& f : prog.functions) if (f.sourceEnd > lastEnd) lastEnd = f.sourceEnd;
     if (lastEnd < src.size()) cpp << src.substr(lastEnd);
 
-    writeFile(outdir + "/" + base + ".protected.cpp", cpp.str());
+    if (!writeFile(outdir + "/" + base + ".protected.cpp", cpp.str())) {
+        std::cerr << "error: unable to write output file '" << outdir << "/"
+                  << base << ".protected.cpp'\n";
+        return 1;
+    }
 
     std::ostringstream meta;
     meta << "{\n";
@@ -237,8 +377,13 @@ int main(int argc, char** argv) {
     }
     meta << "  ]\n";
     meta << "}\n";
-    writeFile(outdir + "/" + base + ".meta", meta.str());
+    if (!writeFile(outdir + "/" + base + ".meta", meta.str())) {
+        std::cerr << "error: unable to write output file '" << outdir << "/"
+                  << base << ".meta'\n";
+        return 1;
+    }
 
-    std::cout << "Wygenerowano: " << base << ".protected.cpp, .scarlett, .meta w " << outdir << "\n";
+    std::cout << "Generated: " << base << ".protected.cpp, .scarlett, .meta in " << outdir << "\n";
+    }
     return 0;
 }
